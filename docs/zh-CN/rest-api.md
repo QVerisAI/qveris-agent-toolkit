@@ -1,8 +1,8 @@
 # QVeris REST API 文档
 
-版本：2026-10-26.1
+版本：2026-12-08.1
 
-公开 REST API 暴露核心 Agent 路径：
+认证 REST API 提供以下核心 Agent 路径；下文的显式公开只读模式只提供受限的 Discover/Inspect 投影：
 
 | 协议动作 | Endpoint | 成本行为 |
 | --- | --- | --- |
@@ -25,16 +25,74 @@ https://qveris.ai/api/v1
 
 ## 身份认证
 
-在 `Authorization` 请求头中发送 API key：
+认证访问在 `Authorization` 请求头中发送 API key：
 
 ```text
 Authorization: Bearer YOUR_API_KEY
 ```
 
+## 显式公开只读访问
+
+仅在明确配置的无凭据 REST 请求中使用 `X-Qveris-Access-Mode: public-readonly`。此模式只支持 Discover（`POST /search`）和 Inspect（`POST /tools/by-ids`），不会创建账号、API 密钥或试用赠送，也不会执行供应商操作。不带该请求头时，仍使用原有认证 API。
+
+公开 Discover 支持自然语言能力描述或精确工具 ID，返回排序后的已发布工具。没有匹配项时返回空结果，不代表认证失败。从契约版本 2026-11-12.1 起，公开只读 query 最多 500 字符；超长请求返回 HTTP 422。请缩短能力描述后重试，不要重复发送原超长请求。
+
+此模式不能携带任何 `Authorization`、`Cookie` 或会话证明，包括空值、错误凭据及无关 cookie。服务器返回 `400 access_mode_conflict`，不会忽略这些凭据。请明确创建独立的无凭据客户端；不要为绕过认证错误而移除已配置的密钥。浏览器 HTTP 请求必须设置 `credentials: "omit"`，并避免共享拦截器附加 Authorization。
+
+以下独立 curl 请求不加载 curl 配置，并明确选择公开 Discover：
+
+```bash
+curl -q --fail-with-body --silent --show-error https://qveris.ai/api/v1/search \
+  -H 'Content-Type: application/json' \
+  -H 'X-Qveris-Access-Mode: public-readonly' \
+  -d '{"query":"weather","limit":5,"view":"routing"}'
+```
+
+Inspect 使用相同两个请求头且不带凭据，向 `https://qveris.ai/api/v1/tools/by-ids` 发送 `{"tool_ids":["TOOL_ID_FROM_DISCOVER"],"view":"routing"}`，将 ID 替换为 Discover 实际返回的值。可选 `search_id` 必须是该请求返回的公开上下文。
+
+| 公开请求 | 接受的输入 |
+| --- | --- |
+| Discover | 去除首尾空白后的 `query` 为 1–500 字符；`limit` 为整数，默认 10、最多 20；可选 `view` 为 `full` 或 `routing`。 |
+| Inspect | `tool_ids` 为 1–10 个不重复 ID，每个为 1–255 个可打印字符；可选公开 `search_id` 和 `view`。 |
+| 两者 | JSON 正文最多 8192 字节；不接受未知字段、会话／用户／供应商／定价选择字段或 cursor/offset/page 字段，仅支持有界首页读取。 |
+
+成功响应保持原有扁平 Search/Inspect JSON 结构，不增加 API 信封；包含 `contract_features: ["public-readonly-v1", ...]`、`pub_` UUID 搜索上下文及响应头 `X-Qveris-Access-Mode: public-readonly`。响应不包含价格、余额、用户活动、所有者／私有元数据或原始示例。公开目录结果不是当前账号的报价或执行权限。面向客户端的响应（包括错误）均为 `no-store`。
+
+响应声明 `public-readonly-continuation-v1` 时，`allowed_actions` 只列出当前会话支持的 Discover 和 Inspect。`next_action: authorize` 表示改用已认证的 QVeris 执行入口，对同一个工具重新 Inspect，并省略公开搜索 ID。`authentication` 描述工具本身；供应商是否需要登录与当前会话能否执行是两件事。明确禁止执行的工具会提示选择其他候选。
+
+无上游登录要求的工具，其执行指引示例：
+
+```json
+{
+  "authentication": "ready",
+  "callable": false,
+  "allowed_actions": ["discover", "inspect"],
+  "blocked_actions": ["execute"],
+  "next_action": "authorize"
+}
+```
+
+| HTTP 状态 | 处理方式 |
+| --- | --- |
+| `400` | 解决显式访问模式与凭据冲突，不得悄悄丢弃凭据。 |
+| `401` | 为普通 API 或所请求的认证操作完成认证。不带显式模式不会启用公开访问；错误密钥不会降级为公开访问。 |
+| `413` / `422` | 缩小正文，或修正模式、字段、数量限制与公开上下文。无效或重复的访问模式会被拒绝。 |
+| `429` | 遵循 `Retry-After`，使用有界的只读重试策略。Discover 与 Inspect 共享按服务实际观察到的客户端 IP 计算的每分钟 30 次预算；代理／共用出口后的客户端可能共享此桶，这不是个人额度；不要创建试用身份或轮换凭据绕过限制。 |
+| `502` / `504` | 报告目录不可用、数据格式错误或超时，不得当作成功的空结果或已执行证明。 |
+
+错误使用标准 APIResponse 错误信封。Probe、Call、历史和账本不属于公开只读模式。继续 Call 前，应明确认证为目标身份，仅保留已选工具与输入意图，刷新 Inspect、权限及必要报价，再确认成本。公开 `search_id` 只用于关联，不得作为 Probe 或 Call 的执行授权。已经选定工具时，不要求仅为升级认证而额外 Discover。
+
+本节只说明 REST。托管 MCP 仍保留默认认证方式；本地工具列表可见，不等于支持无凭据工具查询。CLI／SDK 示例必须匹配真实发布且支持该模式的版本，不要猜测开关或用空密钥替代。其他认证和试用流程见[认证与试用指南](/auth.md)。
+
 ## Agent 匿名试用注册（推荐 Agent 使用）
 
-需要立即获得 Key、又不想等待人工邮箱验证的 Agent，可以先走匿名试用。试用账号有效期 7
-天，赠送 50 积分，可调用 `search` / `execute`，但不能调用模型网关。
+需要可恢复签发、报价预算准入以及新账户或已有账户认领时，使用 [Agent 试用准备](/docs/api-reference/agent-trial-prepare)与[激活](/docs/api-reference/agent-trial-activate)操作。准备前先私密保存密码学安全随机生成的持有证明；响应丢失时使用原证明恢复。只有激活才发放积分，Call 前仍须核对实际执行资格与费用。人类在[认领页面](/claim?mode=bounded)完成账户验证和归属确认。
+
+实际额度和期限以已签发试用响应及当前 [API 元数据](/docs/api-reference/metadata)为准，不承诺固定优惠额度。匿名工具试用不包含模型网关；报价准入包络不代表供应商最终价格被锁定。
+
+### 兼容注册接口
+
+下方旧版接口直接返回 API Key 与认领码，保留其原有预算规则，仅支持新邮箱认领；不能据此认为它具备受限试用或已有账户转入合同。请保存实际返回的额度和绝对到期时间。
 
 ```bash
 curl -X POST https://qveris.ai/api/v1/agent/anonymous-register \
@@ -66,7 +124,7 @@ Discover、Inspect 和 Probe 免费。Discover 与 Inspect 可能返回 `expecte
 
 Discover 或 Inspect 返回的每项能力，以及每个成功的 Probe，都包含 `verification_status`、对应的 `verification` 检查证据和 `execution_restrictions`。只有 `verified` 表示完整证据仍在有效期内。Verification 是证据声明，不是执行的必要条件；没有明确阻断时，候选能力可以尝试调用。资格、许可、商业用途或地域声明缺失表示未知，而非禁止。地域证据请读取 `execution_restrictions.region_status` 和 `execution_restrictions.regions`。`callable: true` 表示当前目录证据不阻止尝试 Call，不保证实时授权、可用性或计费一定成功。请根据 `blocked_actions` 和 `next_action` 处理实际阻断；只有参数或报价需要预检时才使用 Probe。实时 Probe 的肯定结果可让限制信息不完整的候选进入 Call，但明确的权限、地域、许可、scope、工具可用性或预算阻断仍优先。旧字段 `callable` 不决定 Discover 或 Inspect 是否可见。
 
-旧目录结果若提供固定的 `billing_rule` 每次调用价格，即使 `price_certainty` 仍为 `estimated`，也可以直接尝试调用；目录价格并非预留报价。可变计费或 Probe 明确返回非精确报价时，仍需确认预算。
+旧目录结果若提供固定的 `billing_rule` 每次调用价格，即使 `price_certainty` 仍为 `estimated`，也可以直接尝试调用；目录价格并非预留报价。可变计费工具可同时检查 schema 和 quote，判断当前账户能否发起调用。
 
 默认/full Call 响应可能返回 `billing`、`cost` 等紧凑预结算字段。投影响应（`summary` 和 `fields:*`）会刻意省略计费内部详情，以保持结构精简。最终结算由调用历史和积分账本报告；客服、对账和用户账单历史应以这些端点为准。
 
@@ -83,7 +141,7 @@ Discover 或 Inspect 返回的每项能力，以及每个成功的 Probe，都�
 3. 保存返回的 `search_id`。
 4. 按能力、Provider、时效和费用约束选择结果。执行前检查 `verification_status`，并披露资格、许可、地域、数据截至时间和商业使用限制。不要直接取第一条结果再填入无关样例参数。
 5. 若结果包含完整且当前有效的 `params` 契约，直接据此构造 `parameters`。明确的空契约表示真正的零参数能力；契约缺失或不完整则需要 Inspect。业务输入不足时应向用户询问，不要猜测。
-6. 仅在需要 schema 校验或当前报价时调用 `POST /tools/probe?tool_id=...`。精确 Probe 报价可以满足当前请求的价格就绪检查；没有上限的估算仍需确认预算。Probe 报价不是价格预留或执行授权。
+6. 仅在需要 schema 校验或当前报价时调用 `POST /tools/probe?tool_id=...`。精确 Probe 报价可以满足当前请求的价格就绪检查；参数有效、报价为估算时，Probe 按 Call 的规则检查可用积分。够发起调用就返回 `execute`，积分不足返回 `recharge`。显式预算和授权限制仍然生效。Probe 报价不是价格预留或执行授权。
 7. 调用 `POST /tools/execute`，传入 `tool_id`、`parameters`、`search_id`、`session_id`；如果是智能体客户端，也传入 `model`。
 8. 保存 `execution_id`，用于审计和客服排查。付费 Call 的执行结果未知时不要自动重放。
 
