@@ -75,8 +75,8 @@
 ### ⚙️ 我是开发者，要通过 CLI / MCP / API / SDK 集成
 
 > → **[QVeris CLI](packages/cli)** — `npm install -g @qverisai/cli` 或 `curl -fsSL https://qveris.ai/cli/install | bash`
-> → [MCP Server 文档](docs/mcp-server.md)
-> → [REST API 文档](docs/rest-api.md)
+> → [MCP Server 文档](docs/zh-CN/mcp-server.md)
+> → [REST API 文档](docs/zh-CN/rest-api.md)
 > → [Python SDK](packages/python-sdk)
 
 ---
@@ -225,9 +225,9 @@ $ qveris usage --mode search --execution-id <execution_id>
 | 方式 | 适用场景 | 文档 |
 |------|---------|------|
 | **CLI**（推荐） | Claude Code / OpenClaw / 任何支持 exec 的 Agent | [CLI 文档](packages/cli/README.md) |
-| MCP Server | Cursor / Claude Desktop / 仅支持 MCP 的客户端 | [MCP 文档](docs/mcp-server.md) |
+| MCP Server | Cursor / Claude Desktop / 仅支持 MCP 的客户端 | [MCP 文档](docs/zh-CN/mcp-server.md) |
 | Python SDK | Python 项目、Agent 框架 | [Python SDK 文档](packages/python-sdk/README.md) |
-| REST API | 任何语言、自定义集成 | [REST API 文档](docs/rest-api.md) |
+| REST API | 任何语言、自定义集成 | [REST API 文档](docs/zh-CN/rest-api.md) |
 
 ### 服务访问流程
 
