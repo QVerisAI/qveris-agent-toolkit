@@ -16,7 +16,7 @@ import type { SearchResponse } from '../types.js';
 export interface SearchToolsInput {
   /**
    * The search query describing the general capability of the tool.
-   * Should describe what you want to accomplish, not specific parameters.
+   * Describe the record type, needed fields, and relevant constraints; pass request-specific values later.
    *
    * @example "weather forecast API"
    * @example "send email notification"
@@ -55,8 +55,8 @@ export const searchToolsSchema = {
     query: {
       type: 'string',
       description:
-        'The search query describing the general capability of the tool. ' +
-        'Describe what you want to accomplish, not specific params you want to pass to the tool later. ' +
+        'Describe the data capability, record type, needed fields, and relevant constraints. ' +
+        'Discover returns candidates, not answers; pass request-specific values to the selected tool later. ' +
         'Example: "weather forecast API", "send email", "stock prices"',
     },
     limit: {

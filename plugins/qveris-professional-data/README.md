@@ -1,6 +1,6 @@
 # QVeris Professional Data
 
-QVeris helps Claude find and retrieve current professional data from supported data and API providers. Use it for research that needs structured external information, provider discovery, current contracts, parameter validation, or source details.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. Compare coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. The connector supports provider discovery, current contracts, parameter validation and source details.
 
 ## What this plugin includes
 

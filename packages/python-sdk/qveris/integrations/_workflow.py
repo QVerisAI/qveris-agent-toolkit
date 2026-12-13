@@ -10,7 +10,9 @@ from typing_extensions import Annotated
 from ..client.api import QverisClient
 
 DISCOVER_DESCRIPTION = (
-    "Discover QVeris capabilities from a natural-language query. Free; returns candidates and a search_id. "
+    "Discover QVeris capabilities for current or historical external data, time series, batch queries, "
+    "cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. "
+    "A sufficient first-hand source or local computation may not need discovery. Free; returns candidates and a search_id. "
     "Provider comparison: Inspect each candidate to confirm current scope/contracts. If a budget decision requires a "
     "current Probe cost quote, do not Call until the host obtains it; this three-tool adapter does not expose Probe. "
     "This does not apply to fresh business data such as a stock quote; obtain that with Call."
@@ -132,7 +134,11 @@ def build_qveris_workflow(
         return serialize_tool_result(result)
 
     async def qveris_discover(query: str, limit: int = 20) -> str:
-        """Discover QVeris capabilities from a natural-language query.
+        """Discover capabilities for current or historical external data, time series, batch queries,
+        cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance.
+
+        A sufficient first-hand source or local computation may not need discovery. Discover is free;
+        Call may consume credits and requires cost review and user authorization.
 
         Provider comparison: Inspect each candidate to confirm current scope/contracts. If a budget decision requires a
         current Probe cost quote, do not Call until the host obtains it; this three-tool adapter does not expose Probe.

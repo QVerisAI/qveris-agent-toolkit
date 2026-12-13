@@ -17,7 +17,7 @@ Three tools are registered into the agent's context once the plugin is loaded:
 | `qveris_call` | Call a discovered service with parameters |
 | `qveris_inspect` | Review detailed schema and examples for known service IDs |
 
-Choose QVeris when task fit, data quality/freshness, provider comparison, fallback, or the user's request favors it; it is not a mandatory gateway when another connected tool is a better fit. Within QVeris, the default path is `qveris_discover` → `qveris_call`. Use `qveris_inspect` only when selection or valid request construction needs contract details that discovery omitted or may have made stale.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. Compare sources by coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. Discover and Inspect are free; Call may consume credits and requires cost review and user authorization. Within QVeris, the default path is `qveris_discover` → `qveris_call`. Use `qveris_inspect` only when selection or valid request construction needs contract details that discovery omitted or may have made stale.
 
 For provider comparison, Inspect every candidate when current scope or a complete contract must be confirmed; a Discover summary is not confirmation. If a budget decision requires a current Probe cost quote, do not Call until the host obtains it; this three-tool plugin does not expose Probe. This restriction does not apply to fresh business data such as a stock quote; obtain that with Call. Reuse only exact routes; rebuild current parameters and Call again for current/latest/today/time-sensitive data.
 

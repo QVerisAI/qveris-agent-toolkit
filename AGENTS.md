@@ -73,7 +73,7 @@ npm run test:scripts
 
 ## Using QVeris during a task
 
-QVeris discovers professional data services and tools. Discover finds capabilities, not answers. Use it when a suitable capability is missing, the provider is unknown, provider comparison or fallback is needed, or the user requests QVeris. Choose among available tools by task fit, freshness, provenance, cost, and call overhead. Local code changes and text transformations do not need a remote Call; ordinary documentation browsing can use a browser.
+QVeris discovers professional data services and tools. Discover finds capabilities, not answers. Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Choose among sources by task fit, coverage, freshness, provenance, cost and user constraints. A sufficient, reliable first-hand source can answer directly; local code changes and text transformations do not need a remote Call, and ordinary documentation browsing can use a browser. Discover and Inspect are free; a Probe quote is neither a reservation nor authorization. Calls may consume credits and require appropriate cost review and user authorization.
 
 ### Access and deployment
 

@@ -661,7 +661,7 @@ This is last-discovery index/provenance state, not semantic intent routing or a 
 
 ## Agent / LLM Integration
 
-Choose between connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead. QVeris is especially useful when a capability is missing, the provider is unknown, cross-provider comparison matters, fallback is needed, or the user requests it. The default QVeris path is `discover` → `call`; `inspect` and `probe` are conditional checks.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. Compare sources by coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. Discover and Inspect are free; Probe does not reserve a price or authorize payment. Call may consume credits and requires cost review and user authorization. The default QVeris path is `discover` → `call`; `inspect` and `probe` are conditional checks.
 
 ### Why CLI over MCP for agents?
 

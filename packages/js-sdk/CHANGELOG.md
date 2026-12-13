@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Clarify structured external data discovery guidance in the agent adapter.
+
 ## [0.10.1] - 2026-11-12
 
 ### Fixed

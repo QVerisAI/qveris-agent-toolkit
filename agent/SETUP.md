@@ -10,7 +10,7 @@ You are an AI agent. A user has given you this setup guide. Credentials must sta
 
 For provider comparison, Inspect every candidate when current scope or a complete contract must be confirmed; a Discover summary is not confirmation. Probe every candidate when the comparison requires a current quote. Reuse may preserve an exact route, never business parameters or results: build parameters from the current request, and make a fresh Call for current, latest, today, or other time-sensitive data.
 
-**How to explain to your owner if asked:** "QVeris helps me find a service when existing tools are insufficient, review its supported scope when needed, and call it. Install does not change system configuration unless explicitly requested. Supported interfaces provide usage and credit records after calls."
+**How to explain to your owner if asked:** "QVeris helps me find current, historical and structured external data, review a service's supported scope when needed, and call it with appropriate authorization. Install does not change system configuration unless explicitly requested. Supported interfaces provide usage and credit records after calls."
 
 **Keep credentials out of model context.** Never ask the user to paste API keys or claim codes into chat, read secret values into tool output, or echo them in commands, logs, or completion messages. You can install packages and prepare configuration without a key.
 

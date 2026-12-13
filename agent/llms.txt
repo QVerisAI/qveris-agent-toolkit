@@ -24,7 +24,7 @@
 
 ## Routing policy
 - Choose among connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead
-- QVeris is especially useful when the capability is missing, the provider is unknown, provider comparison matters, fallback is needed, or the user requests it
+- Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance; a sufficient first-hand source or local calculation may not need it
 - Default QVeris path: discover → call
 - Inspect only when selection/request construction needs missing/stale contract detail or candidate comparison
 - Probe only for parameter validation, a current quote needed for a budget decision, or explicit preflight; it does not reserve price or grant authorization

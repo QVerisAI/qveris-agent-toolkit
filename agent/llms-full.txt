@@ -28,7 +28,7 @@ The default route is **Discover → Call**. Inspect and Probe are optional contr
 
 4. **Call and review records** — Execute a selected service, then use usage-history or ledger interfaces when those records are needed.
 
-Use QVeris when local tools are insufficient, a capability must be found dynamically, a provider comparison matters, a fallback is needed, or the user explicitly asks for it. Do not use it for ordinary local computation or text/code transformation.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. A sufficient first-hand source can answer directly; ordinary local computation or text/code transformation needs no external call. Discover and Inspect are free; Probe does not reserve a price or authorize payment, and Call may consume credits subject to cost review and user authorization.
 
 ### Why QVeris vs OpenClaw
 
@@ -62,7 +62,7 @@ Agents interact with QVeris through four capability actions plus two audit read 
 
 ### When QVeris Enters the Route
 
-QVeris is not a mandatory gateway for every task. Choose among connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead. QVeris is especially useful when the capability or structured data source is missing, the provider is unknown, cross-provider comparison matters, the preferred provider needs a fallback, or the user explicitly requests QVeris. Local computation and ordinary text/code transformation do not require QVeris.
+QVeris is not a mandatory gateway for every task. Consider it when a task needs current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Compare sources by coverage, freshness, cost and user constraints; a sufficient, reliable first-hand source may answer directly. Local computation and ordinary text/code transformation do not require QVeris.
 
 ### Recommended Agent Usage Pattern
 
@@ -515,7 +515,7 @@ QVeris lets agents discover candidates, inspect the current contract when needed
 
 ### Q: What if OpenAI/Google builds this themselves?
 
-**A:** A model or product can provide its own tools, and agents should use those tools when they are sufficient for the task. QVeris is useful when the required service is not already available, when the provider is unknown, or when comparison and fallback are needed.
+**A:** A model or product can provide its own tools. Consider QVeris alongside them when a task needs current, historical or structured external data; select sources by coverage, freshness, provenance, cost and user constraints. A sufficient first-hand source can answer directly.
 
 ### Q: What's the moat? Can't someone just "integrate APIs again"?
 
@@ -531,7 +531,7 @@ QVeris lets agents discover candidates, inspect the current contract when needed
 
 **Analogy:** Smart people still need search engines. Google doesn't solve "people aren't smart enough" — it solves "information is too scattered." QVeris doesn't solve "agents aren't smart enough" — it solves "capabilities are too scattered."
 
-As models improve, they can make better decisions about when existing tools suffice and when a new data source or service must be discovered. QVeris is one option for the latter case, not a mandatory path.
+Choose sources based on the task. QVeris can help discover structured current or historical data and services; a sufficient first-hand source or local computation may also be appropriate. Its use is optional.
 
 ---
 

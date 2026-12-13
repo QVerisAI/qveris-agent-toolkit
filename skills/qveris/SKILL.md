@@ -1,6 +1,6 @@
 ---
 name: qveris
-description: "Access third-party professional data and tools through QVeris: find services, review supported scope when needed, call them, and generate production REST code. Use when existing tools are insufficient, a provider is unknown, comparison or fallback is needed, or the user requests QVeris."
+description: "Retrieve current, historical, and structured external data from professional sources. Use for time series, batch queries, cross-entity comparisons, exact metrics, and data requiring consistent fields, timestamps or provenance. Discover available data and services through QVeris."
 ---
 
 For more detailed discovery query formulation, tool selection criteria, parameter handling, and error recovery, see the [Agent Guidelines](https://github.com/QVerisAI/qveris-agent-toolkit/blob/main/agent/GUIDELINES.md).
@@ -10,15 +10,15 @@ For public-only sessions, execution-policy reasons, and bounded recovery from co
 
 ## When to use QVeris
 
-Choose among connected tools and QVeris using task fit, data quality/freshness, cost, user constraints, and call overhead. Use QVeris when at least one of these is true:
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Compare available sources using task fit, coverage, freshness, cost, user constraints and call overhead. QVeris may also help when:
 
-- the current environment lacks the required capability or live/structured data source;
+- an additional data capability or source may improve the task;
 - the correct provider or API is not known in advance;
 - the task benefits from comparing providers on relevance, schema, quality, latency, or cost;
 - the preferred provider is unavailable or fails and a fallback is needed;
 - the user explicitly asks to discover or call a capability through QVeris.
 
-Local computation and transformations do not need QVeris. For qualitative pages, tutorials, or factual browsing, use an available browsing tool unless structured API data or provider routing is required.
+Local computation and transformations do not need QVeris. A sufficient, reliable first-hand source may answer directly. For qualitative pages, tutorials, or ordinary factual browsing, an available browsing tool may be a better fit. Discover and Inspect are zero-credit catalog operations; Probe does not reserve a price or authorize payment. A Call may consume credits: confirm the applicable cost and user authorization before execution.
 
 When external functionality is needed, follow this two-phase workflow. Discover, Inspect, Probe, and Call are independent protocol actions, not four mandatory steps.
 

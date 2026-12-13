@@ -149,7 +149,9 @@ export function getQverisServerCardInfo(): ServerCardInfo {
 }
 
 const DISCOVER_TOOL_DESCRIPTION =
-  'Discover available tools when task fit, data quality/freshness, provider comparison, fallback, or the user request favors QVeris. QVeris is not a mandatory gateway. ' +
+  'Discover capabilities for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. ' +
+  'Compare sources by task fit, coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. ' +
+  'Discover and Inspect are free; a Probe quote does not reserve price or authorize payment. Call may consume credits and requires appropriate cost review and user authorization. ' +
   'Returns relevant tools that can help accomplish tasks. ' +
   'Provider comparison: Inspect each candidate to confirm current scope/contracts; Probe each when current quotes are required. ' +
   'Call a sufficiently detailed result directly; inspection is optional. ' +

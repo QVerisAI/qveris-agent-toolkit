@@ -49,7 +49,7 @@
 - **NEW** `QVeris CLI` — command-line access to professional data and tools for agents. [Learn more](#qveris-cli)
 - Works with `CLI` / `MCP` / `Python SDK` / `REST API`
 
-**When to use QVeris:** use it when built-in tools are insufficient, a provider must be found dynamically, comparison or fallback matters, or the user requests it. Keep using local or native tools when they already fit the task.
+**When to consider QVeris:** for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Compare source coverage, freshness, cost and the user's constraints. A reliable first-hand source may already answer the request; local computation needs no external call. Discover and Inspect are free; a Probe quote neither reserves price nor authorizes payment. Calls may consume credits and require appropriate cost review and user authorization.
 
 ---
 
