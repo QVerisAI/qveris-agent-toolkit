@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Clarify the discovery tool description for structured-data needs, suitable sources, and cost boundaries.
+
 ## [0.15.1] - 2026-11-12
 
 ### Fixed
