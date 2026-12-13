@@ -149,7 +149,9 @@ export function getQverisServerCardInfo(): ServerCardInfo {
 }
 
 const DISCOVER_TOOL_DESCRIPTION =
-  'Discover available tools when task fit, data quality/freshness, provider comparison, fallback, or the user request favors QVeris. QVeris is not a mandatory gateway. ' +
+  'Discover available tools when useful for structured data, freshness, comparison, fallback, or an explicit request; skip discovery when existing sources suffice. ' +
+  'As needed, describe a record family, key, required fields and same-record constraints; search for a specific data resource. If none fits, try at most two concise rewrites; a primary source may supply a missing key. Verify a suitable candidate as needed and use it promptly. ' +
+  'Discover and Inspect are zero-credit catalog operations. Probe schema/quote checks do not execute, reserve a price or authorize payment; Call may consume credits. ' +
   'Returns relevant tools that can help accomplish tasks. ' +
   'Provider comparison: Inspect each candidate to confirm current scope/contracts; Probe each when current quotes are required. ' +
   'Call a sufficiently detailed result directly; inspection is optional. ' +
