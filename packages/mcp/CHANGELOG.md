@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Provide optional initialization guidance for structured discovery, pricing, and execution authorization.
+
 ## [0.15.1] - 2026-11-12
 
 ### Fixed
