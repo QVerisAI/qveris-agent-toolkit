@@ -727,6 +727,7 @@ export function createQverisServer(
       version: SERVER_VERSION,
     },
     {
+      instructions: 'Use QVeris when useful; skip discovery if existing sources suffice. For structured data, describe the record type, key, required fields and same-record constraints. Discover and Inspect are zero-credit catalog operations. Probe schema/quote checks do not execute, reserve a price or authorize payment. Call may consume credits; check cost and user authorization before execution.',
       capabilities: {
         tools: {},
         resources: {},
