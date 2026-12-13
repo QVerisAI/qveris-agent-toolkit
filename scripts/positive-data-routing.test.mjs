@@ -15,6 +15,35 @@ const runtime = [
   'packages/python-sdk/qveris/client/tools.py', 'packages/python-sdk/qveris/integrations/_workflow.py',
   'packages/openclaw-qveris-plugin/src/qveris-tools.ts',
 ];
+const skills = [
+  'skills/qveris/SKILL.md',
+  'skills/qveris-cli/SKILL.md',
+  'plugins/qveris-professional-data/skills/qveris-professional-data/SKILL.md',
+];
+
+function checkSkillDescription(source, path) {
+  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  assert.ok(frontmatter, `${path}: missing YAML frontmatter`);
+  const descriptions = [...frontmatter[1].matchAll(/^description:[ \t]*(.*)\r?$/gm)];
+  assert.equal(descriptions.length, 1, `${path}: expected one top-level description`);
+  const description = descriptions[0][1].trim().replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, '$1$2');
+  for (const phrase of [/historical/i, /structured/i, /time series/i, /batch/i, /cross-entity/i]) {
+    assert.match(description, phrase, `${path}: description must identify relevant data tasks`);
+  }
+  assert.doesNotMatch(description, /\b(?:only|when)\b[^.\n]*(?:fallback|insufficient|unavailable|missing|cannot|lack)/i,
+    `${path}: description must not limit discovery to fallback`);
+}
+
+for (const path of skills) {
+  test(`${path} frontmatter identifies data tasks independently of its body`, () => {
+    const source = read(path);
+    checkSkillDescription(source, path);
+    assert.throws(() => checkSkillDescription(source.replace(/^description:.*\r?\n/m, ''), path));
+    const fallbackOnly = source.replace(/^description:.*$/m,
+      'description: Only use when other tools are unavailable for historical structured data, time series, batch and cross-entity comparisons.');
+    assert.throws(() => checkSkillDescription(fallbackOnly, path));
+  });
+}
 
 test('public guidance positively identifies data needs without making discovery mandatory', () => {
   for (const path of english) {
