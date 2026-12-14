@@ -242,6 +242,27 @@ describe('direct resource admission and receipts', () => {
     expect(client.executeTool).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['malformed-success', 'http-conflict'])(
+    'retains reconciliation identifiers from the real client for %s',
+    async (scenario) => {
+      const client = new QverisClient({ apiKey: 'synthetic', baseUrl: 'http://127.0.0.1:1/api/v1' });
+      vi.spyOn(client, 'getToolsByIds').mockResolvedValue(details() as never);
+      vi.spyOn(client, 'probeTool').mockResolvedValue(probe() as never);
+      const wire =
+        scenario === 'malformed-success'
+          ? new Response(JSON.stringify({ execution_id: 'fixture-execution' }), { status: 200 })
+          : new Response(JSON.stringify({ message: 'conflict', execution_id: 'fixture-execution' }), { status: 409 });
+      const fetch = vi.fn().mockResolvedValue(wire);
+      vi.stubGlobal('fetch', fetch);
+      const direct = createDirectResource(contract, client, 'session', 'append', true);
+      const result = await direct.invoke(args);
+      expect(result.structuredContent).toMatchObject({ status: 'blocked', execution_id: 'fixture-execution' });
+      expect(result.structuredContent?.idempotency_key).toEqual(expect.any(String));
+      await direct.invoke(args);
+      expect(fetch.mock.calls.filter(([url]) => String(url).includes('/tools/execute?'))).toHaveLength(1);
+    },
+  );
+
   it.each(['object', 'field', 'receipt', 'timestamp'])(
     'does not present an unverified %s as success or resubmit',
     async (failure) => {
