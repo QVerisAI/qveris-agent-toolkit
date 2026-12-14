@@ -331,7 +331,7 @@ describe('direct resource admission and receipts', () => {
     expect(client.executeTool).not.toHaveBeenCalled();
   });
 
-  it('requires an exact fixed unit price and checks it again after the user approves', async () => {
+  it('rechecks the approved price but blocks dispatch without a server-enforced price constraint', async () => {
     const client = unlimitedClient();
     const approve = vi.fn().mockResolvedValue(true);
     const direct = createDirectResource(
@@ -342,7 +342,7 @@ describe('direct resource admission and receipts', () => {
       true,
       'approved-unlimited',
     );
-    expect((await direct.invoke(args, approve)).structuredContent?.status).toBe('completed');
+    expect((await direct.invoke(args, approve)).structuredContent?.reason).toBe('server_enforced_price_required');
     expect(approve).toHaveBeenCalledWith({
       resourceLabel: 'Synthetic data resource',
       parameters: args,
@@ -351,10 +351,9 @@ describe('direct resource admission and receipts', () => {
     });
     expect(client.getToolsByIds).toHaveBeenCalledTimes(2);
     expect(client.probeTool).toHaveBeenCalledTimes(2);
-    expect(client.executeTool).toHaveBeenCalledTimes(1);
-    expect(client.executeTool.mock.calls[0][1]).not.toHaveProperty('require_zero_quote');
+    expect(client.executeTool).not.toHaveBeenCalled();
     await direct.invoke(args, approve);
-    expect(client.executeTool).toHaveBeenCalledTimes(1);
+    expect(client.executeTool).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -451,10 +450,10 @@ describe('direct resource admission and receipts', () => {
     expect(legacy.isError).toBe(true);
     const result = await peer.callTool({ name: direct.definition.name, arguments: args });
     if (supports) {
-      expect(result.structuredContent?.status).toBe('completed');
+      expect(result.structuredContent?.reason).toBe('server_enforced_price_required');
       expect(prompt).toContain('3 credits per call');
       expect(prompt).toContain('No server-enforced price cap');
-      expect(client.executeTool).toHaveBeenCalledTimes(1);
+      expect(client.executeTool).not.toHaveBeenCalled();
     } else {
       expect(result.isError).toBe(true);
       expect(client.executeTool).not.toHaveBeenCalled();

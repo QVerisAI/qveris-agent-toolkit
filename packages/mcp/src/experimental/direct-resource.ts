@@ -177,8 +177,8 @@ export function createDirectResource(
   const description =
     mode === 'approved-unlimited'
       ? variant === 'description'
-        ? 'Retrieve the configured records for the supplied fields and objects; each execution requires client approval of the exact price, with no enforced price cap.'
-        : 'Retrieve configured structured records. A current exact price and explicit client approval are required for each execution; no price cap is enforced.'
+        ? 'Exercise price approval for configured records and objects. Execution is blocked until the server can enforce the approved price.'
+        : 'Exercise client approval for configured structured data. Execution is blocked without a server-enforced price constraint.'
       : variant === 'description'
         ? 'Retrieve the configured records for the supplied fields and objects; execution requires host approval and a server-enforced zero-credit guard.'
         : 'Retrieve structured records for the supplied objects. Host authorization and a server-enforced zero-credit guard are required.';
@@ -315,7 +315,7 @@ export function createDirectResource(
         return reply({ status: 'prepared', execution_authorized: false });
       }
       prepared = undefined;
-      let callSearchId = details.search_id;
+      const callSearchId = details.search_id;
       if (mode === 'approved-unlimited') {
         if (unitPrice === undefined) throw new Error('unit_price_unverified');
         if (JSON.stringify(params).length > 3000) throw new Error('approval_payload_too_large');
@@ -373,7 +373,10 @@ export function createDirectResource(
         ) {
           throw new Error('contract_or_price_changed');
         }
-        callSearchId = fresh.search_id;
+        // Matching quotes do not bind the amount at dispatch. Until the
+        // server supports a verified price constraint, this mode is only
+        // suitable for exercising the approval flow, never for execution.
+        throw new Error('server_enforced_price_required');
       }
       const response = await client.executeTool(contract.tool_id, {
         search_id: callSearchId,
@@ -445,6 +448,7 @@ export function createDirectResource(
         'client_approval_required',
         'approval_payload_too_large',
         'contract_or_price_changed',
+        'server_enforced_price_required',
         'receipt_or_data_unverified',
         'result_fields_unverified',
         'result_objects_unverified',

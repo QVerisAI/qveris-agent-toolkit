@@ -45,7 +45,7 @@ async function main() {
       unlimitedOnce ? 'approved-unlimited' : 'guarded-zero',
     );
   }
-  const server = createQverisServer(client, session, { directResource, blockGenericCalls: unlimitedOnce });
+  const server = createQverisServer(client, session, { directResource, blockGenericCalls: true });
   await server.connect(new StdioServerTransport());
 }
 

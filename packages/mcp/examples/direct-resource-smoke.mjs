@@ -47,6 +47,8 @@ async function run(variant, testCalls = false) {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const list = await request('tools/list', {});
     assert.ok(list.result?.tools);
+    const generic = await request('tools/call', { name: 'call', arguments: { tool_id: 'fixture', search_id: 'fixture', params_to_tool: {} } });
+    assert.equal(generic.result.isError, true);
     if (testCalls) {
       const name = variant === 'name' ? 'fetch_structured_records' : 'retrieve_structured_data';
       const base = { objects: ['fixture_a', 'fixture_b'] };
@@ -55,9 +57,14 @@ async function run(variant, testCalls = false) {
         assert.equal(prepared.result.structuredContent.status, 'prepared');
       }
       const result = await request('tools/call', { name, arguments: variant === 'steps' ? { ...base, phase: 'execute' } : base });
-      assert.equal(result.result.structuredContent.status, 'completed');
-      assert.deepEqual(result.result.structuredContent.data.map((row) => row.value), [12, 13]);
-      assert.equal(result.result.structuredContent.execution_id, 'fixture-execution');
+      if (unlimited) {
+        assert.equal(result.result.structuredContent.reason, 'server_enforced_price_required');
+        assert.equal(result.result.isError, true);
+      } else {
+        assert.equal(result.result.structuredContent.status, 'completed');
+        assert.deepEqual(result.result.structuredContent.data.map((row) => row.value), [12, 13]);
+        assert.equal(result.result.structuredContent.execution_id, 'fixture-execution');
+      }
       const repeat = await request('tools/call', { name, arguments: variant === 'steps' ? { ...base, phase: 'execute' } : base });
       assert.equal(repeat.result.isError, true);
     }
@@ -77,7 +84,7 @@ try {
   assert.deepEqual({ ...description.at(-1), description: append.at(-1).description }, append.at(-1));
   assert.equal(steps.at(-1).inputSchema.properties.phase.type, 'string');
   console.log(JSON.stringify({ control_tools: control.length, augmented_tools: append.length, name_only: true,
-    description_only: true, steps_group: 'prepare_then_execute', direct_result: 'two synthetic records',
-    authorization: unlimited ? 'synthetic client approval plus one execution per process' : 'one execution per process',
+    description_only: true, steps_group: 'prepare_then_execute', direct_result: unlimited ? 'blocked before dispatch' : 'two synthetic records',
+    authorization: unlimited ? 'synthetic client approval; nonzero dispatch blocked' : 'one execution per process',
     upstream: useHttp ? 'loopback-http' : 'in-process-fetch-fixture', external_requests: 0 }));
 } finally { mock?.kill(); }

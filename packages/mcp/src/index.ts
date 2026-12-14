@@ -770,7 +770,7 @@ export function createQverisServer(
             try {
               const answer = await server.elicitInput({
                 mode: 'form',
-                message: `Approve one call to ${resourceLabel} with parameters ${JSON.stringify(parameters)}? Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
+                message: `Approval exercise only; no uncapped call will be sent. Resource: ${resourceLabel}; parameters: ${JSON.stringify(parameters)}. Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
                 requestedSchema: {
                   type: 'object',
                   properties: { confirm: { type: 'boolean', title: 'Approve this single call?' } },
