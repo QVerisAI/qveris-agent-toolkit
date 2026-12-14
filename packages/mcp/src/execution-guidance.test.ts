@@ -62,30 +62,32 @@ for (const row of fixture.probe_cases) {
   });
 }
 
-it.each(['dictionary_contract_conflict', 'dictionary_contract_invalid'])(
-  'recommends inspecting the contract for a %s schema violation',
-  async (code) => {
-    const wire = {
-      executable: false,
-      schema: { valid: false, violations: [{ type: code, message: 'Source contract cannot validate this request.' }] },
-      recovery: {
-        next_action: 'inspect',
-        retryable: false,
-        missing_fields: [],
-        safe_fixes: [],
-        provider_fallback: false,
-      },
-    };
-    const executeTool = vi.fn();
-    const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
-    const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
-    expect(result.structuredContent).toMatchObject({
-      ...wire,
-      execution_guidance: { action: 'inspect', reason: code, automatic: false },
-    });
-    expect(executeTool).not.toHaveBeenCalled();
-  },
-);
+it.each([
+  'dictionary_contract_conflict',
+  'dictionary_contract_invalid',
+  'dictionary_contract_unsupported',
+  'parameter_contract_conflict',
+])('recommends inspecting the contract for a %s schema violation', async (code) => {
+  const wire = {
+    executable: false,
+    schema: { valid: false, violations: [{ type: code, message: 'Source contract cannot validate this request.' }] },
+    recovery: {
+      next_action: 'probe',
+      retryable: false,
+      missing_fields: [],
+      safe_fixes: [],
+      provider_fallback: false,
+    },
+  };
+  const executeTool = vi.fn();
+  const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
+  expect(result.structuredContent).toMatchObject({
+    ...wire,
+    execution_guidance: { action: 'inspect', reason: code, automatic: false },
+  });
+  expect(executeTool).not.toHaveBeenCalled();
+});
 
 it('still recommends correcting user inputs for ordinary schema violations', async () => {
   const wire = {
@@ -121,9 +123,14 @@ it('honors an explicit contract refresh action without executing it', () => {
   });
 });
 
-it('does not override an explicit prohibition with contract refresh guidance', () => {
+it.each([
+  'dictionary_contract_conflict',
+  'dictionary_contract_invalid',
+  'dictionary_contract_unsupported',
+  'parameter_contract_conflict',
+])('does not override a prohibition for %s', (code) => {
   const probe = {
-    schema: { valid: false, violations: [{ type: 'dictionary_contract_invalid' }] },
+    schema: { valid: false, violations: [{ type: code }] },
     execution_restrictions: { license: 'restricted' },
     recovery: { next_action: 'inspect' },
   } as unknown as ProbeResponse;

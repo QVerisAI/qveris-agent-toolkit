@@ -106,7 +106,12 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
       reason,
       'The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.',
     );
-  const contractErrors = new Set(['dictionary_contract_conflict', 'dictionary_contract_invalid']);
+  const contractErrors = new Set([
+    'dictionary_contract_conflict',
+    'dictionary_contract_invalid',
+    'dictionary_contract_unsupported',
+    'parameter_contract_conflict',
+  ]);
   const contractViolation = Array.isArray(probe.schema?.violations)
     ? probe.schema.violations.find((violation) => violation && contractErrors.has(violation.type))?.type
     : undefined;
