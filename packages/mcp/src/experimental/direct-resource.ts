@@ -306,6 +306,10 @@ export function createDirectResource(
             reason: 'contract_unverified',
             probe_response_received: true,
             execution_authorized: false,
+            evidence_gaps: [
+              ...(!catalogEvidenceCurrent ? ['catalog_evidence_not_current'] : []),
+              ...(!legacyContractAdmission ? ['optional_parameter_contract_not_admitted'] : []),
+            ],
             next_action: 'review_contract_and_permissions',
           },
           true,

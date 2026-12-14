@@ -250,6 +250,47 @@ describe('direct resource admission and receipts', () => {
     expect(client.executeTool).not.toHaveBeenCalled();
   });
 
+  it.each(['catalog_label', 'probe_label', 'omitted_optional'])(
+    'documents the unresolved independent-admission blocker: %s',
+    async (scenario) => {
+      const client = fake();
+      const catalog = details();
+      const preflight = probe();
+      const rights = {
+        callable: true,
+        authentication: 'ready',
+        eligibility: 'not_required',
+        license: 'approved',
+        commercial_use: 'allowed',
+        region_status: 'ready',
+        technical: 'ready',
+        allowed_actions: ['execute'],
+      };
+      catalog.results[0].execution_restrictions = rights;
+      preflight.execution_restrictions = rights;
+      if (scenario === 'catalog_label') catalog.results[0].verification_status = 'unverified';
+      if (scenario === 'probe_label') preflight.verification_status = 'unverified';
+      if (scenario === 'omitted_optional') {
+        catalog.results[0].params.push({ name: 'optional_field', type: 'string', required: false });
+      }
+      client.getToolsByIds.mockResolvedValue(catalog);
+      client.probeTool.mockResolvedValue(preflight);
+      const approval = vi.fn().mockResolvedValue(true);
+      const result = await action(client).invoke(args, approval);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent?.reason).toBe(
+        scenario === 'probe_label' ? 'zero_price_or_permission_unverified' : 'contract_unverified',
+      );
+      if (scenario === 'catalog_label')
+        expect(result.structuredContent?.evidence_gaps).toContain('catalog_evidence_not_current');
+      if (scenario === 'omitted_optional')
+        expect(result.structuredContent?.evidence_gaps).toContain('optional_parameter_contract_not_admitted');
+      expect(client.probeTool).toHaveBeenCalledTimes(1);
+      expect(client.executeTool).not.toHaveBeenCalled();
+      expect(approval).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['missing_required', 'unknown_required'])(
     'does not probe or execute a %s parameter contract',
     async (scenario) => {
