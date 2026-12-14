@@ -449,7 +449,7 @@ export async function executeQverisMcpTool(
               type: 'text',
               text: JSON.stringify({
                 error: `Missing required parameters: ${missingFields.join(', ')}`,
-                hint: 'tool_id and search_id must come from a previous discover call',
+                hint: 'Use a matching authenticated tool_id and search_id from Discover or Inspect. Reuse a current exact route when available.',
                 next_action: requiredAction('provide_parameters', missingFields),
               }),
             },

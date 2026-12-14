@@ -9,6 +9,7 @@
 - `discover` — Find capabilities by natural language
 - `inspect` — Get detailed tool info (params, success rate, examples)
 - `probe` — Validate parameters and quote without execution
+  A quote and `executable: true` do not validate parameters. Request `schema` with the intended inputs; a missing schema is not a pass or an input error. Use `schema.valid` for structure only, and follow the current restrictions and budget.
 - `call` — Execute a tool with parameters
 - `usage_history` — Context-safe usage audit summary/search/export
 - `credits_ledger` — Context-safe final credit ledger summary/search/export

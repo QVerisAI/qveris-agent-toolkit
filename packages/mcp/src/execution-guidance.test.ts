@@ -30,6 +30,50 @@ const expected: Record<string, string> = {
   unknown_quote: 'confirm_budget',
 };
 
+it('keeps quote-only results separate from input validation and respects explicit restrictions', async () => {
+  for (const next_action of ['execute', 'probe']) {
+    const wire = {
+      executable: true, status: 1, exists: true,
+      execution_restrictions: { next_action, callable: next_action === 'execute' },
+      recovery: { next_action },
+      quote: { currency: 'credits', exact: true, estimate_credits: 0 },
+    };
+    const executeTool = vi.fn();
+    const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'session', 'probe', {
+      tool_id: fixture.tool_id, checks: ['quote'], parameters: fixture.parameters,
+    });
+    expect(result.structuredContent).toMatchObject({
+      ...wire,
+      execution_guidance: next_action === 'execute'
+        ? { action: 'review_and_call', reason: 'schema_not_checked', automatic: false }
+        : { action: 'stop_and_review_preflight', automatic: false },
+    });
+    expect(executeTool).not.toHaveBeenCalled();
+  }
+});
+
+it.each(['discover', 'cache'])('uses a matching %s route without Inspect or Probe', async (source) => {
+  const route = { tool_id: fixture.tool_id, search_id: 'auth-route' };
+  const searchTools = vi.fn().mockResolvedValue({ search_id: route.search_id, results: [{ tool_id: route.tool_id }] });
+  const getToolsByIds = vi.fn();
+  const probeTool = vi.fn();
+  const executeTool = vi.fn().mockResolvedValue({ execution_id: 'new-execution', success: true });
+  const client = { searchTools, getToolsByIds, probeTool, executeTool } as unknown as QverisClient;
+  if (source === 'discover') {
+    const discovered = await executeQverisMcpTool(client, 'session', 'discover', { query: 'lookup' });
+    expect(discovered.structuredContent?.search_id).toBe(route.search_id);
+  }
+  const current = { target: 'current-object' };
+  const call = await executeQverisMcpTool(client, 'session', 'call', { ...route, params_to_tool: current });
+  expect(call.isError).not.toBe(true);
+  expect(searchTools).toHaveBeenCalledTimes(source === 'discover' ? 1 : 0);
+  expect(getToolsByIds).not.toHaveBeenCalled();
+  expect(probeTool).not.toHaveBeenCalled();
+  expect(executeTool).toHaveBeenCalledTimes(1);
+  expect(executeTool).toHaveBeenCalledWith(route.tool_id, expect.objectContaining({ parameters: current, search_id: route.search_id }));
+});
+
 for (const row of fixture.probe_cases) {
   if (row.probe === null) continue;
   it(`presents producer fixture: ${row.name}`, async () => {

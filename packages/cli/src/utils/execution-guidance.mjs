@@ -70,9 +70,11 @@ export function catalogExecutionGuidance(tool) {
     (r?.next_action && r.next_action !== "execute")
   ) {
     return guidance(
-      "inspect_then_probe_once",
+      ["probe", "confirm_budget", "authorize", "recharge", "change_execution_context", "retry"].find(
+        (step) => step === r?.next_action,
+      ) ?? "inspect",
       "catalog_execution_not_confirmed",
-      "Directory evidence does not confirm execution. Check the current contract and any explicit restriction; use one authenticated Probe if admission, inputs or a quote need confirmation. Stop if still unresolved.",
+      "Resolve only the stated prerequisite. Inspect for missing contract details or Probe for uncertain inputs or price; neither is a mandatory sequence.",
     );
   }
   return null;
@@ -100,6 +102,16 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
     );
+  if (
+    probe?.schema?.valid === false &&
+    (["inspect", "refresh_contract"].includes(probe?.recovery?.next_action) ||
+      (Array.isArray(probe.schema.violations) &&
+        probe.schema.violations.some((v) =>
+          ["parameter_contract_unavailable", "invalid_capability", "parameter_contract_conflict",
+            "dictionary_contract_conflict", "dictionary_contract_invalid", "dictionary_contract_unsupported"].includes(v?.type),
+        )))
+  )
+    return guidance("inspect", "contract_refresh_required", "Inspect the current contract. Do not guess input values or execute.");
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
@@ -127,7 +139,20 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
     r?.blocked_actions?.includes?.("execute") ||
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
     actions.some((action) => action !== "execute");
-  if (probe?.executable === true && !conflicting && !reason)
+  if (
+    probe?.schema == null && probe?.executable === true && !reason &&
+    (probe.status === undefined || probe.status === 1) && !conflicting &&
+    usableQuote && quote?.exact === true && r?.callable === true && r.next_action === "execute"
+  )
+    return guidance(
+      "review_and_call",
+      "schema_not_checked",
+      "Price only; inputs were not checked. If you know the current inputs and cost is authorized, Call directly. Probe schema only if needed.",
+    );
+  if (
+    probe?.executable === true && (probe.status === undefined || probe.status === 1) &&
+    probe.schema?.valid === true && !probe.schema.violations?.length && !conflicting && !reason
+  )
     return guidance(
       "review_and_call",
       "execution_preflight_ready",

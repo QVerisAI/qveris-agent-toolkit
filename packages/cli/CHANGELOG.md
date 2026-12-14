@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve eligible direct Calls after pricing-only checks without claiming input validation. Recommend only missing steps.
+
 ## [0.13.3] - 2026-11-12
 
 ### Fixed

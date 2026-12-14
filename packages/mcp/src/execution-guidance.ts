@@ -46,9 +46,11 @@ function catalogGuidance(tool: ToolInfo, publicContext: boolean) {
       (r?.next_action && r.next_action !== 'execute'))
   ) {
     return guidance(
-      'inspect_then_probe_once',
+      ['probe', 'confirm_budget', 'authorize', 'recharge', 'change_execution_context', 'retry'].find(
+        (step) => step === r?.next_action,
+      ) ?? 'inspect',
       'catalog_execution_not_confirmed',
-      'Directory evidence does not confirm execution. Check the current contract and any explicit restriction; use one authenticated Probe if admission, inputs or a quote need confirmation. Stop if still unresolved.',
+      'Resolve only the stated prerequisite. Inspect for missing contract details or Probe for uncertain inputs or price; neither is a mandatory sequence.',
     );
   }
   return undefined;
@@ -111,6 +113,8 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
     'dictionary_contract_invalid',
     'dictionary_contract_unsupported',
     'parameter_contract_conflict',
+    'parameter_contract_unavailable',
+    'invalid_capability',
   ]);
   const contractViolation = Array.isArray(probe.schema?.violations)
     ? probe.schema.violations.find((violation) => violation && contractErrors.has(violation.type))?.type
@@ -153,7 +157,20 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
     r?.blocked_actions?.includes('execute') ||
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes('execute')) ||
     actions.some((action) => action !== 'execute');
-  if (probe.executable === true && !conflicting && !reason)
+  if (
+    probe.schema == null && probe.executable === true && !reason &&
+    (probe.status === undefined || probe.status === 1) && !conflicting &&
+    usableQuote && quote?.exact === true && r?.callable === true && r.next_action === 'execute'
+  )
+    return guidance(
+      'review_and_call',
+      'schema_not_checked',
+      'Price only; inputs were not checked. If you know the current inputs and cost is authorized, Call directly. Probe schema only if needed.',
+    );
+  if (
+    probe.executable === true && (probe.status === undefined || probe.status === 1) &&
+    probe.schema?.valid === true && !probe.schema.violations?.length && !conflicting && !reason
+  )
     return guidance(
       'review_and_call',
       'execution_preflight_ready',

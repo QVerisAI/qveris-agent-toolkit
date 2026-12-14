@@ -46,7 +46,7 @@ for (const row of fixture.probe_cases) {
     const execution_restrictions = { ...row.catalog, callable: row.callable, next_action: row.next_action };
     if (!row.probe) {
       const advice = catalogExecutionGuidance({ execution_restrictions });
-      assert.equal(advice?.action, row.callable ? undefined : "inspect_then_probe_once");
+      assert.equal(advice?.action, row.callable ? undefined : row.next_action);
       return;
     }
     const denied = [
@@ -76,7 +76,16 @@ test("contradictory and unknown actions stop without replay and transient failur
     quote: { currency: "credits", exact: true, estimate_credits: 0 },
   };
   assert.equal(probeExecutionGuidance(base).action, "review_and_call");
+  for (const action of ["execute", "probe"]) {
+    const quoteOnly = { ...base, schema: undefined, recovery: { next_action: action },
+      execution_restrictions: { callable: action === "execute", next_action: action } };
+    const advice = probeExecutionGuidance(quoteOnly);
+    assert.equal(advice.action, action === "execute" ? "review_and_call" : "stop_and_review_preflight");
+    if (action === "execute") assert.equal(advice.reason, "schema_not_checked");
+  }
   for (const extra of [
+    { status: 1002 },
+    { schema: { valid: true, violations: [{ type: "missing_required" }] } },
     { execution_restrictions: { callable: false, next_action: "inspect" }, recovery: { next_action: "inspect" } },
     { execution_restrictions: { callable: true, blocked_actions: ["execute"] } },
     { recovery: { next_action: "future_action" } },

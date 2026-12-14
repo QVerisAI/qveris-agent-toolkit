@@ -2,7 +2,7 @@
  * call MCP Tool Implementation (formerly execute_tool)
  *
  * Executes a specific remote tool with provided parameters.
- * The tool_id must come from a previous discover call.
+ * Reuse a current authenticated Discover or Inspect route when it matches.
  *
  * @module tools/execute
  */
@@ -26,12 +26,12 @@ export interface ExecuteToolInput {
   sub_user_id?: string;
   /**
    * The ID of the remote tool to execute.
-   * Must be obtained from discover results.
+   * From the same authenticated route as search_id.
    */
   tool_id: string;
 
   /**
-   * The search_id from the discover response that returned this tool.
+   * The matching authenticated Discover or Inspect search_id.
    * Links the execution to the original search for analytics and billing.
    */
   search_id: string;
@@ -86,13 +86,12 @@ export const executeToolSchema = {
     },
     tool_id: {
       type: 'string',
-      description: 'The ID of the remote tool to execute. Must come from a previous discover call.',
+      description: 'Tool ID from the matching authenticated Discover or Inspect result.',
     },
     search_id: {
       type: 'string',
       description:
-        'The search_id from the discover response that returned this tool. ' +
-        'Required for linking execution to the original discovery.',
+        'Matching authenticated search_id from Discover or Inspect. Reuse a current cached route for the same tool, account and deployment; never use a public ID.',
     },
     params_to_tool: {
       type: 'object',
