@@ -181,6 +181,8 @@ export interface QverisServerOptions {
   includeDeprecatedAliases?: boolean;
   /** Largest combined number of array elements and object keys accepted in one tool call (default: 10,000). */
   maxToolInputElements?: number;
+  /** Optional experimental post-processing of successful discovery results. */
+  discoverProjection?: (result: Record<string, unknown>) => CallToolResult;
 }
 
 /**
@@ -740,7 +742,18 @@ export function createQverisServer(
   // Register aliases too, since stale clients may still invoke names hidden from discovery.
   for (const { name, description } of listQverisMcpTools()) {
     mcpServer.registerTool(name, { description, inputSchema: z.object({}).catchall(z.unknown()) }, async (args) =>
-      trackOperation(server, () => executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall)),
+      trackOperation(server, async () => {
+        const result = await executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall);
+        if (
+          (name === 'discover' || name === 'search_tools') &&
+          options.discoverProjection &&
+          !result.isError &&
+          result.structuredContent
+        ) {
+          return options.discoverProjection(result.structuredContent);
+        }
+        return result;
+      }),
     );
   }
 
