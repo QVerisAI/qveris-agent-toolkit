@@ -245,7 +245,7 @@ describe('direct resource admission and receipts', () => {
   it.each(['malformed-success', 'http-conflict'])(
     'retains reconciliation identifiers from the real client for %s',
     async (scenario) => {
-      const client = new QverisClient({ apiKey: 'synthetic', baseUrl: 'http://127.0.0.1:1/api/v1' });
+      const client = new QverisClient({ apiKey: '<fixture-api-key>', baseUrl: 'http://127.0.0.1:1/api/v1' });
       vi.spyOn(client, 'getToolsByIds').mockResolvedValue(details() as never);
       vi.spyOn(client, 'probeTool').mockResolvedValue(probe() as never);
       const wire =
