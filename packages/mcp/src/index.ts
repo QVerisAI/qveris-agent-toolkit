@@ -58,6 +58,7 @@ import { creditsLedgerSchema, executeCreditsLedger, type CreditsLedgerInput } fr
 import { executeLookupExecution, lookupExecutionSchema, type LookupExecutionInput } from './tools/lookup-execution.js';
 import type { ApiError, NextAction } from './types.js';
 import { isPublicContext, probeGuidance, publicGuidance, withCatalogGuidance } from './execution-guidance.js';
+import type { createDirectResource } from './experimental/direct-resource.js';
 import { TOOL_OUTPUT_SCHEMAS } from './output-schemas.js';
 import { z } from 'zod/v4';
 
@@ -179,6 +180,8 @@ const CALL_TOOL_DESCRIPTION =
  */
 export interface QverisServerOptions {
   includeDeprecatedAliases?: boolean;
+  /** Explicit opt-in by an embedding host; the default server never adds this tool. */
+  directResource?: ReturnType<typeof createDirectResource>;
   /** Largest combined number of array elements and object keys accepted in one tool call (default: 10,000). */
   maxToolInputElements?: number;
 }
@@ -744,11 +747,24 @@ export function createQverisServer(
     );
   }
 
+  if (options.directResource) {
+    const direct = options.directResource;
+    if (listQverisMcpTools().some((tool) => tool.name === direct.definition.name))
+      throw new Error('Direct tool name conflicts with an existing tool');
+    mcpServer.registerTool(
+      direct.definition.name,
+      { description: direct.definition.description, inputSchema: z.object({}).catchall(z.unknown()) },
+      async (args) => trackOperation(server, () => direct.invoke(args)),
+    );
+  }
+
   // Hosted embeddings may suppress deprecated names from discovery while
   // retaining server-side alias resolution for already-configured clients.
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return {
-      tools: listQverisMcpTools(options),
+      tools: options.directResource
+        ? [...listQverisMcpTools(options), options.directResource.definition]
+        : listQverisMcpTools(options),
     };
   });
 

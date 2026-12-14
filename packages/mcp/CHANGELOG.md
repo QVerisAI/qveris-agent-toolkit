@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Add an opt-in local experimental entrypoint for configured, bounded data retrieval with explicit host authorization and server-enforced zero-credit admission.
+
 ## [0.15.1] - 2026-11-12
 
 ### Fixed

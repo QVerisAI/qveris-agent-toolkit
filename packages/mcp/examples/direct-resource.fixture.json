@@ -1,0 +1,17 @@
+{
+  "tool_id": "fixture.resource.v1",
+  "read_only_confirmed": true,
+  "fields": [
+    { "name": "objects", "type": "string_list", "description": "Approved object keys" }
+  ],
+  "object_input": "objects",
+  "approved_objects": ["fixture_a", "fixture_b"],
+  "object_output": "object_key",
+  "timestamp_field": "observed_at",
+  "value_field": "value",
+  "output_fields": [
+    { "name": "object_key", "type": "string" },
+    { "name": "observed_at", "type": "string" },
+    { "name": "value", "type": "number" }
+  ]
+}
