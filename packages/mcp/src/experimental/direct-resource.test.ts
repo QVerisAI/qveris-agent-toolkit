@@ -200,9 +200,39 @@ describe('direct resource admission and receipts', () => {
         d.results[0].verification.checks = checks.filter((entry) => entry.name !== 'permissions');
       client.getToolsByIds.mockResolvedValue(d);
       expect((await action(client).invoke(args)).isError).toBe(true);
+      if (['unverified', 'expired', 'missing_permission'].includes(reason)) {
+        expect(client.probeTool).toHaveBeenCalledTimes(1);
+      } else {
+        expect(client.probeTool).not.toHaveBeenCalled();
+      }
       expect(client.executeTool).not.toHaveBeenCalled();
     },
   );
+
+  it('allows read-only preflight of unendorsed candidates without dispatching them', async () => {
+    let preflightCount = 0;
+    let dispatchCount = 0;
+    for (let i = 0; i < 45; i++) {
+      const client = fake();
+      const candidate = details();
+      const candidateContract = { ...contract, tool_id: `fixture.resource.${i}` };
+      candidate.results[0].tool_id = candidateContract.tool_id;
+      candidate.results[0].verification_status = i === 44 ? 'failed' : 'unverified';
+      client.getToolsByIds.mockResolvedValue(candidate);
+      const result = await createDirectResource(
+        candidateContract,
+        client as unknown as QverisClient,
+        'fixture-session',
+        'append',
+        true,
+      ).invoke(args);
+      expect(result.structuredContent?.reason).toBe('contract_unverified');
+      preflightCount += client.probeTool.mock.calls.length;
+      dispatchCount += client.executeTool.mock.calls.length;
+    }
+    expect(preflightCount).toBe(45);
+    expect(dispatchCount).toBe(0);
+  });
 
   it.each(['nonzero', 'unknown', 'guard_missing', 'invalid', 'restricted'])(
     'blocks %s preflight without executing',

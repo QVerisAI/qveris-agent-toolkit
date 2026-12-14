@@ -4,6 +4,8 @@ This separate stdio entrypoint keeps the standard tools and can add one configur
 
 The resource contract is supplied by the host. It must be independently checked against a current resource contract and the operator's authorized object scope; the fixture is synthetic and is not an authorization or a live resource. The implementation requires matching current parameter metadata and verified checks for schema, authentication, permissions, provider identity, and freshness. It verifies the requested objects, response receipt, object keys, timestamp, and required data fields. A host-provided read-only assertion is not proof of upstream side-effect behavior; the added tool retains conservative Call annotations.
 
+A stale or unverified catalog endorsement no longer prevents a read-only Probe when the remaining checks permit it. The experimental action still blocks dispatch until its existing catalog evidence requirements are met; Probe alone does not establish all independent authorization and result-contract evidence.
+
 Build and run the offline fixture without network access:
 
 ```sh

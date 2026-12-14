@@ -229,23 +229,24 @@ export function createDirectResource(
       const checks = tool.verification?.checks;
       const requiredChecks = tool.verification?.required_checks;
       const expires = tool.verification?.expires_at;
-      if (
-        tool.tool_id !== contract.tool_id ||
-        tool.verification_status !== 'verified' ||
-        tool.verification?.status !== 'verified' ||
-        !Array.isArray(checks) ||
-        !Array.isArray(requiredChecks) ||
-        !['schema', 'authentication', 'permissions', 'provider_identity', 'freshness'].every((name) =>
+      const catalogEvidenceCurrent =
+        tool.verification_status === 'verified' &&
+        tool.verification?.status === 'verified' &&
+        Array.isArray(checks) &&
+        Array.isArray(requiredChecks) &&
+        ['schema', 'authentication', 'permissions', 'provider_identity', 'freshness'].every((name) =>
           requiredChecks.includes(name),
-        ) ||
-        !requiredChecks.every(
+        ) &&
+        requiredChecks.every(
           (name) =>
             checks.filter((check) => check.name === name).length === 1 &&
             checks.some((check) => check.name === name && check.status === 'passed'),
-        ) ||
-        typeof expires !== 'string' ||
-        !Number.isFinite(Date.parse(expires)) ||
-        Date.parse(expires) <= Date.now() ||
+        ) &&
+        typeof expires === 'string' &&
+        Number.isFinite(Date.parse(expires)) &&
+        Date.parse(expires) > Date.now();
+      if (
+        tool.tool_id !== contract.tool_id ||
         tool.execution_restrictions?.callable !== true ||
         prohibited(tool.execution_restrictions) ||
         tool.execution_restrictions.next_action === 'switch_provider' ||
@@ -285,6 +286,10 @@ export function createDirectResource(
         checks: ['schema', 'quote'],
         live_budget: 'none',
       });
+      // A stale catalog endorsement must not prevent this read-only preflight.
+      // It still cannot authorize dispatch without independent evidence for all
+      // of the facts previously carried by that endorsement.
+      if (!catalogEvidenceCurrent) throw new Error('contract_unverified');
       if (
         probe.verification_status !== 'verified' ||
         probeGuidance(probe, true).action !== 'review_and_call' ||
@@ -346,6 +351,7 @@ export function createDirectResource(
           !fresh.search_id ||
           isPublicContext(fresh.search_id) ||
           fresh.results?.length !== 1 ||
+          typeof expires !== 'string' ||
           Date.parse(expires) <= Date.now() ||
           freshTool?.tool_id !== tool.tool_id ||
           JSON.stringify([
