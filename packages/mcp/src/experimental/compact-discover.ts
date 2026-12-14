@@ -20,7 +20,7 @@ function envelope(v: JsonObject) {
 function fieldConstraints(value: unknown): JsonObject {
   if (!object(value)) return { type: 'unknown' };
   const result: JsonObject = { type: value.type ?? 'unknown' };
-  for (const key of ['enum', 'value_source', 'resolution', 'minItems', 'maxItems', 'items']) {
+  for (const key of ['enum', 'value_source', 'resolution', 'minItems', 'maxItems', 'items', 'unverified_parameters']) {
     if (key in value) result[key] = value[key];
   }
   return result;
