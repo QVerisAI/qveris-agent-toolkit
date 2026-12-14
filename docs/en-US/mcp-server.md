@@ -426,6 +426,8 @@ Use this tool to validate candidate parameters and obtain a zero-cost quote with
 
 Inputs are `tool_id`, optional `parameters`, optional `checks` (`schema`, `quote`, `coverage`, `sample`), and optional `live_budget` (`none`, `metadata`, `sampled`). Schema and quote are implemented; coverage and sample may return `unknown`. Probe never executes the capability or consumes credits.
 
+If Probe identifies an invalid or conflicting source contract, Inspect the capability for its current contract before deciding how to proceed; do not guess parameter values or execute while it remains unresolved.
+
 ---
 
 ### 4. `call`

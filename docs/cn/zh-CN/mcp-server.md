@@ -387,6 +387,8 @@ API 密钥接入步骤：
 
 用于在不执行能力的情况下校验候选参数并获取零成本报价。输入包括 `tool_id`、可选 `parameters`、可选 `checks`（`schema`、`quote`、`coverage`、`sample`）以及可选 `live_budget`（`none`、`metadata`、`sampled`）。当前已实现 schema 与 quote；coverage 和 sample 可能返回 `unknown`。Probe 不执行能力，也不消耗 credits。
 
+如果 Probe 指出源契约无效或冲突，先 Inspect 能力以获取当前契约；问题未解决前不要猜测参数或执行。
+
 ---
 
 ### 4. `call`

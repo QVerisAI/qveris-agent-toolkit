@@ -106,6 +106,21 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
       reason,
       'The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.',
     );
+  const contractErrors = new Set(['dictionary_contract_conflict', 'dictionary_contract_invalid']);
+  const contractViolation = Array.isArray(probe.schema?.violations)
+    ? probe.schema.violations.find((violation) => violation && contractErrors.has(violation.type))?.type
+    : undefined;
+  if (
+    probe.schema?.valid === false &&
+    (contractViolation ||
+      (typeof reason === 'string' && contractErrors.has(reason)) ||
+      ['inspect', 'refresh_contract'].includes(probe.recovery?.next_action ?? ''))
+  )
+    return guidance(
+      'inspect',
+      contractViolation ?? (reason && contractErrors.has(reason) ? reason : 'contract_refresh_required'),
+      'Inspect the capability once for its current contract. Stop if the contract remains unresolved; do not guess values or execute.',
+    );
   if (probe.schema?.valid === false)
     return guidance('correct_parameters', 'invalid_parameters', 'Correct the current inputs before a new Probe.');
   const actions = [r?.next_action, probe.recovery?.next_action].filter((value) => value !== undefined);

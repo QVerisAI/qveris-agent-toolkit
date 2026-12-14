@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { executeQverisMcpTool } from './index.js';
 import type { QverisClient } from './api/client.js';
+import { probeGuidance } from './execution-guidance.js';
+import type { ProbeResponse } from './types.js';
 
 interface ProbeCase {
   name: string;
@@ -59,6 +61,74 @@ for (const row of fixture.probe_cases) {
     expect(executeTool).not.toHaveBeenCalled();
   });
 }
+
+it.each(['dictionary_contract_conflict', 'dictionary_contract_invalid'])(
+  'recommends inspecting the contract for a %s schema violation',
+  async (code) => {
+    const wire = {
+      executable: false,
+      schema: { valid: false, violations: [{ type: code, message: 'Source contract cannot validate this request.' }] },
+      recovery: {
+        next_action: 'inspect',
+        retryable: false,
+        missing_fields: [],
+        safe_fixes: [],
+        provider_fallback: false,
+      },
+    };
+    const executeTool = vi.fn();
+    const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
+    expect(result.structuredContent).toMatchObject({
+      ...wire,
+      execution_guidance: { action: 'inspect', reason: code, automatic: false },
+    });
+    expect(executeTool).not.toHaveBeenCalled();
+  },
+);
+
+it('still recommends correcting user inputs for ordinary schema violations', async () => {
+  const wire = {
+    executable: false,
+    schema: { valid: false, violations: [{ type: 'missing', param: 'field', message: 'Required' }] },
+    recovery: {
+      next_action: 'probe',
+      retryable: true,
+      missing_fields: ['field'],
+      safe_fixes: [],
+      provider_fallback: false,
+    },
+  };
+  const executeTool = vi.fn();
+  const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
+  expect(result.structuredContent).toMatchObject({
+    ...wire,
+    execution_guidance: { action: 'correct_parameters', automatic: false },
+  });
+  expect(executeTool).not.toHaveBeenCalled();
+});
+
+it('honors an explicit contract refresh action without executing it', () => {
+  const probe = {
+    schema: { valid: false, violations: [] },
+    recovery: { next_action: 'refresh_contract' },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(probe, false)).toMatchObject({
+    action: 'inspect',
+    reason: 'contract_refresh_required',
+    automatic: false,
+  });
+});
+
+it('does not override an explicit prohibition with contract refresh guidance', () => {
+  const probe = {
+    schema: { valid: false, violations: [{ type: 'dictionary_contract_invalid' }] },
+    execution_restrictions: { license: 'restricted' },
+    recovery: { next_action: 'inspect' },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(probe, false)).toMatchObject({ action: 'select_allowed_provider', automatic: false });
+});
 
 it('does not confirm billing, preflight or execute a Call with a public context', async () => {
   const probeTool = vi.fn();
