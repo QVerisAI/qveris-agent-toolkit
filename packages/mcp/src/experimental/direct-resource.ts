@@ -47,6 +47,7 @@ export type DirectContract = z.infer<typeof contractSchema>;
 export type Variant = 'append' | 'name' | 'description' | 'steps';
 export type DirectMode = 'guarded-zero' | 'approved-unlimited';
 export type DirectApproval = (info: {
+  mode: DirectMode;
   resourceLabel: string;
   parameters: Record<string, unknown>;
   unitPrice: number;
@@ -362,6 +363,7 @@ export function createDirectResource(
         if (
           !approve ||
           !(await approve({
+            mode,
             resourceLabel: contract.resource_label,
             parameters: structuredClone(params),
             unitPrice,
@@ -410,6 +412,19 @@ export function createDirectResource(
         // server supports a verified price constraint, this mode is only
         // suitable for exercising the approval flow, never for execution.
         throw new Error('server_enforced_price_required');
+      }
+      if (JSON.stringify(params).length > 3000) throw new Error('approval_payload_too_large');
+      if (
+        !approve ||
+        !(await approve({
+          mode,
+          resourceLabel: contract.resource_label,
+          parameters: structuredClone(params),
+          unitPrice: 0,
+          totalPrice: 0,
+        }))
+      ) {
+        throw new Error('client_approval_required');
       }
       const response = await client.executeTool(contract.tool_id, {
         search_id: callSearchId,

@@ -66,7 +66,12 @@ function fake() {
   };
 }
 function action(client: ReturnType<typeof fake>, variant: Variant = 'append', grant = true) {
-  return createDirectResource(contract, client as unknown as QverisClient, 'fixture-session', variant, grant);
+  const direct = createDirectResource(contract, client as unknown as QverisClient, 'fixture-session', variant, grant);
+  return {
+    ...direct,
+    invoke: (input: Record<string, unknown>, approve: Parameters<typeof direct.invoke>[1] = async () => true) =>
+      direct.invoke(input, approve),
+  };
 }
 function unlimitedClient() {
   const client = fake();
@@ -154,6 +159,68 @@ describe('direct resource admission and receipts', () => {
     expect(client.getToolsByIds).not.toHaveBeenCalled();
     expect(client.executeTool).not.toHaveBeenCalled();
   });
+
+  it.each(['missing', 'declined'])(
+    'blocks zero-quote dispatch when per-call client approval is %s',
+    async (scenario) => {
+      const client = fake();
+      const direct = createDirectResource(
+        contract,
+        client as unknown as QverisClient,
+        'fixture-session',
+        'append',
+        true,
+      );
+      const approve = scenario === 'declined' ? vi.fn().mockResolvedValue(false) : undefined;
+      const result = await direct.invoke(args, approve);
+      expect(result.structuredContent?.reason).toBe('client_approval_required');
+      expect(client.executeTool).not.toHaveBeenCalled();
+      if (approve) expect(approve).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(['unsupported', 'declined', 'accepted'])(
+    'requires explicit client confirmation for zero-quote dispatch: %s',
+    async (scenario) => {
+      const client = fake();
+      const direct = createDirectResource(
+        contract,
+        client as unknown as QverisClient,
+        'fixture-session',
+        'append',
+        true,
+      );
+      const server = createQverisServer(client as unknown as QverisClient, 'fixture-session', {
+        directResource: direct,
+      });
+      const peer = new Client(
+        { name: 'local-fixture', version: '1' },
+        { capabilities: scenario === 'unsupported' ? {} : { elicitation: { form: {} } } },
+      );
+      let prompt = '';
+      if (scenario !== 'unsupported') {
+        peer.setRequestHandler(ElicitRequestSchema, async (request) => {
+          prompt = request.params.message;
+          return scenario === 'accepted' ? { action: 'accept', content: { confirm: true } } : { action: 'decline' };
+        });
+      }
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      await Promise.all([peer.connect(a), server.connect(b)]);
+      try {
+        const result = await peer.callTool({ name: direct.definition.name, arguments: args });
+        if (scenario === 'accepted') {
+          expect(result.structuredContent?.status).toBe('completed');
+          expect(prompt).toContain('0 credits');
+          expect(client.executeTool).toHaveBeenCalledOnce();
+        } else {
+          expect(result.structuredContent?.reason).toBe('client_approval_required');
+          expect(client.executeTool).not.toHaveBeenCalled();
+        }
+      } finally {
+        await peer.close();
+      }
+    },
+  );
 
   it('cannot accept new objects, dates or requested fields without a matching authorized contract', async () => {
     const client = fake();
@@ -377,7 +444,7 @@ describe('direct resource admission and receipts', () => {
       const fetch = vi.fn().mockResolvedValue(wire);
       vi.stubGlobal('fetch', fetch);
       const direct = createDirectResource(contract, client, 'session', 'append', true);
-      const result = await direct.invoke(args);
+      const result = await direct.invoke(args, async () => true);
       expect(result.structuredContent).toMatchObject({ status: 'blocked', execution_id: 'fixture-execution' });
       expect(result.structuredContent?.idempotency_key).toEqual(expect.any(String));
       await direct.invoke(args);
@@ -476,7 +543,10 @@ describe('direct resource admission and receipts', () => {
       }),
     );
     const client = new QverisClient({ apiKey: 'fixture', baseUrl: 'http://127.0.0.1:1/api/v1', maxRetries: 0 });
-    const result = await createDirectResource(contract, client, 'fixture-session', 'append', true).invoke(args);
+    const result = await createDirectResource(contract, client, 'fixture-session', 'append', true).invoke(
+      args,
+      async () => true,
+    );
     expect(result.structuredContent?.status).toBe('completed');
     expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
       '/api/v1/tools/by-ids',
@@ -524,6 +594,7 @@ describe('direct resource admission and receipts', () => {
     );
     expect((await direct.invoke(args, approve)).structuredContent?.reason).toBe('server_enforced_price_required');
     expect(approve).toHaveBeenCalledWith({
+      mode: 'approved-unlimited',
       resourceLabel: 'Synthetic data resource',
       parameters: args,
       unitPrice: 3,

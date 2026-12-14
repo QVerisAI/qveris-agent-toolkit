@@ -28,7 +28,7 @@ async function run(variant, testCalls = false) {
   createInterface({ input: child.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
     if (message.method === 'elicitation/create') {
-      assert.ok(unlimited && message.params.message.includes('No server-enforced price cap'));
+      assert.ok(unlimited ? message.params.message.includes('No server-enforced price cap') : message.params.message.includes('0 credits'));
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { action: 'accept', content: { confirm: true } } })}\n`);
       return;
     }
@@ -42,7 +42,7 @@ async function run(variant, testCalls = false) {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
   });
   try {
-    const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: unlimited ? { elicitation: { form: {} } } : {}, clientInfo: { name: 'local-fixture', version: '1' } });
+    const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } }, clientInfo: { name: 'local-fixture', version: '1' } });
     assert.ok(init.result);
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const list = await request('tools/list', {});
@@ -85,6 +85,6 @@ try {
   assert.equal(steps.at(-1).inputSchema.properties.phase.type, 'string');
   console.log(JSON.stringify({ control_tools: control.length, augmented_tools: append.length, name_only: true,
     description_only: true, steps_group: 'prepare_then_execute', direct_result: unlimited ? 'blocked before dispatch' : 'two synthetic records',
-    authorization: unlimited ? 'synthetic client approval; nonzero dispatch blocked' : 'one execution per process',
+    authorization: unlimited ? 'synthetic client approval; nonzero dispatch blocked' : 'synthetic client approval; one execution per process',
     upstream: useHttp ? 'loopback-http' : 'in-process-fetch-fixture', external_requests: 0 }));
 } finally { mock?.kill(); }

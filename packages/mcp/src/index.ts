@@ -765,12 +765,15 @@ export function createQverisServer(
       { description: direct.definition.description, inputSchema: z.object({}).catchall(z.unknown()) },
       async (args) =>
         trackOperation(server, () =>
-          direct.invoke(args, async ({ resourceLabel, parameters, unitPrice, totalPrice }) => {
+          direct.invoke(args, async ({ mode, resourceLabel, parameters, unitPrice, totalPrice }) => {
             if (!server.getClientCapabilities()?.elicitation?.form) return false;
             try {
               const answer = await server.elicitInput({
                 mode: 'form',
-                message: `Approval exercise only; no uncapped call will be sent. Resource: ${resourceLabel}; parameters: ${JSON.stringify(parameters)}. Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
+                message:
+                  mode === 'guarded-zero'
+                    ? `Approve one request to ${resourceLabel}? Parameters: ${JSON.stringify(parameters)}. The exact current quote is 0 credits; execution requires the server's zero-quote guard.`
+                    : `Approval exercise only; no uncapped call will be sent. Resource: ${resourceLabel}; parameters: ${JSON.stringify(parameters)}. Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
                 requestedSchema: {
                   type: 'object',
                   properties: { confirm: { type: 'boolean', title: 'Approve this single call?' } },
