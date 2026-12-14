@@ -212,6 +212,7 @@ describe('direct resource admission and receipts', () => {
     { region_status: 'blocked' },
     { authentication: 'blocked' },
     { technical: 'blocked' },
+    { next_action: 'switch_provider' },
   ])('rejects catalog prohibition %j even if Probe omits it', async (restriction) => {
     const client = fake();
     const d = details();

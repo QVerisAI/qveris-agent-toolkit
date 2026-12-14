@@ -248,6 +248,7 @@ export function createDirectResource(
         Date.parse(expires) <= Date.now() ||
         tool.execution_restrictions?.callable !== true ||
         prohibited(tool.execution_restrictions) ||
+        tool.execution_restrictions.next_action === 'switch_provider' ||
         tool.execution_restrictions.blocked_actions?.includes('execute') ||
         !Array.isArray(tool.params) ||
         tool.params.length !== contract.fields.length
