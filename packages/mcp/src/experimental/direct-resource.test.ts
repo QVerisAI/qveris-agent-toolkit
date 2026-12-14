@@ -155,6 +155,21 @@ describe('direct resource admission and receipts', () => {
     expect(client.executeTool).not.toHaveBeenCalled();
   });
 
+  it('cannot accept new objects, dates or requested fields without a matching authorized contract', async () => {
+    const client = fake();
+    const direct = action(client);
+    expect((await direct.invoke({ objects: ['fixture_new'] })).structuredContent?.reason).toBe('object_not_approved');
+    expect((await direct.invoke({ ...args, date: '2026-01-02' })).structuredContent?.reason).toBe('invalid_parameters');
+    expect((await direct.invoke({ ...args, fields: ['other_value'] })).structuredContent?.reason).toBe(
+      'invalid_parameters',
+    );
+    const missingScope = { ...contract, approved_objects: undefined };
+    expect(() => parseDirectContract(missingScope)).toThrow();
+    expect(client.getToolsByIds).not.toHaveBeenCalled();
+    expect(client.probeTool).not.toHaveBeenCalled();
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
   it('does not let concurrent requests reuse the same host grant', async () => {
     const client = fake();
     let release!: (value: ReturnType<typeof details>) => void;
