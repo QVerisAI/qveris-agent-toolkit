@@ -19,7 +19,7 @@ export function publicGuidance() {
   };
 }
 
-function prohibited(r: ExecutionRestrictions | undefined, ignoreTechnical = false): boolean {
+export function prohibited(r: ExecutionRestrictions | undefined, ignoreTechnical = false): boolean {
   return (
     r?.eligibility === 'restricted' ||
     r?.license === 'restricted' ||

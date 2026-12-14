@@ -205,6 +205,42 @@ describe('direct resource admission and receipts', () => {
     },
   );
 
+  it.each([
+    { license: 'restricted' },
+    { commercial_use: 'prohibited' },
+    { eligibility: 'restricted' },
+    { region_status: 'blocked' },
+    { authentication: 'blocked' },
+    { technical: 'blocked' },
+  ])('rejects catalog prohibition %j even if Probe omits it', async (restriction) => {
+    const client = fake();
+    const d = details();
+    d.results[0].execution_restrictions = { callable: true, ...restriction };
+    client.getToolsByIds.mockResolvedValue(d);
+    expect((await action(client).invoke(args)).structuredContent?.reason).toBe('contract_unverified');
+    expect(client.probeTool).not.toHaveBeenCalled();
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('preserves the execution ID and idempotency key when the client throws after submission', async () => {
+    const client = fake();
+    client.executeTool.mockRejectedValue({
+      message: 'malformed receipt',
+      details: { execution_id: 'fixture-execution' },
+      idempotency_key: 'fixture-key',
+    });
+    const direct = action(client);
+    const result = await direct.invoke(args);
+    expect(result.structuredContent).toMatchObject({
+      status: 'blocked',
+      reason: 'request_failed_or_outcome_unknown',
+      execution_id: 'fixture-execution',
+      idempotency_key: 'fixture-key',
+    });
+    await direct.invoke(args);
+    expect(client.executeTool).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['object', 'field', 'receipt', 'timestamp'])(
     'does not present an unverified %s as success or resubmit',
     async (failure) => {

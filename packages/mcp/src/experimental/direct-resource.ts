@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { QverisClient } from '../api/client.js';
 import type { BillingRule, ExecutionRestrictions } from '../types.js';
-import { probeGuidance, isPublicContext } from '../execution-guidance.js';
+import { probeGuidance, isPublicContext, prohibited } from '../execution-guidance.js';
 
 const field = z
   .object({
@@ -247,6 +247,7 @@ export function createDirectResource(
         !Number.isFinite(Date.parse(expires)) ||
         Date.parse(expires) <= Date.now() ||
         tool.execution_restrictions?.callable !== true ||
+        prohibited(tool.execution_restrictions) ||
         tool.execution_restrictions.blocked_actions?.includes('execute') ||
         !Array.isArray(tool.params) ||
         tool.params.length !== contract.fields.length
@@ -435,7 +436,11 @@ export function createDirectResource(
         data: projected,
       });
     } catch (error) {
-      const err = error as { message?: unknown; idempotency_key?: unknown };
+      const err = error as { message?: unknown; idempotency_key?: unknown; details?: { execution_id?: unknown } };
+      const errorExecutionId = err?.details?.execution_id;
+      if (!executionId && typeof errorExecutionId === 'string' && errorExecutionId.length > 0) {
+        executionId = errorExecutionId;
+      }
       const known = new Set([
         'contract_unavailable',
         'contract_unverified',
