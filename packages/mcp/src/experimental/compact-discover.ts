@@ -124,6 +124,11 @@ export function compactDiscover(full: JsonObject, maxBytes: number) {
       ...(object(item.execution_guidance) && item.execution_guidance.reason != null
         ? { guidance_reason: item.execution_guidance.reason }
         : {}),
+      ...(object(item.execution_guidance) &&
+      item.execution_guidance.reason === 'catalog_execution_prohibited' &&
+      item.execution_guidance.message != null
+        ? { guidance_message: item.execution_guidance.message }
+        : {}),
       verification: verificationSummary(item),
       omitted: 'Original details, full parameter constraints and omitted fields require Inspect.',
     };
@@ -133,6 +138,7 @@ export function compactDiscover(full: JsonObject, maxBytes: number) {
     ...(typeof full.search_id === 'string' ? { search_id: full.search_id } : {}),
     ...(full.contract_warnings != null ? { contract_warnings: full.contract_warnings } : {}),
     ...(full.contract_features != null ? { contract_features: full.contract_features } : {}),
+    ...(full.unverified_parameters !== undefined ? { unverified_parameters: full.unverified_parameters } : {}),
     results,
     compact_experiment: { next_action: 'inspect', executable: false },
   });

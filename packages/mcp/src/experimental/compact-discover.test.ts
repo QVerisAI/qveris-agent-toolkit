@@ -107,7 +107,7 @@ describe('non-executable summary experiment', () => {
         },
       },
       execution_restrictions: { callable: false, next_action: 'switch_provider', warnings: ['access denied'] },
-      execution_guidance: { reason: 'catalog_execution_prohibited' },
+      execution_guidance: { reason: 'catalog_execution_prohibited', message: 'Forbidden by license' },
     };
     const summary = compactDiscover({ results: [candidate] }, 30_000).structuredContent.results[0].summary;
     expect(summary).toMatchObject({
@@ -115,6 +115,7 @@ describe('non-executable summary experiment', () => {
       resolution: 'daily',
       unverified_parameters: ['locations'],
       guidance_reason: 'catalog_execution_prohibited',
+      guidance_message: 'Forbidden by license',
       restrictions: { callable: false, blocking_advice: 'switch_provider', warnings: ['access denied'] },
       parameters: {
         input_schema: {
