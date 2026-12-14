@@ -77,8 +77,12 @@ test("contradictory and unknown actions stop without replay and transient failur
   };
   assert.equal(probeExecutionGuidance(base).action, "review_and_call");
   for (const action of ["execute", "probe"]) {
-    const quoteOnly = { ...base, schema: undefined, recovery: { next_action: action },
-      execution_restrictions: { callable: action === "execute", next_action: action } };
+    const quoteOnly = {
+      ...base,
+      schema: undefined,
+      recovery: { next_action: action },
+      execution_restrictions: { callable: action === "execute", next_action: action },
+    };
     const advice = probeExecutionGuidance(quoteOnly);
     assert.equal(advice.action, action === "execute" ? "review_and_call" : "stop_and_review_preflight");
     if (action === "execute") assert.equal(advice.reason, "schema_not_checked");

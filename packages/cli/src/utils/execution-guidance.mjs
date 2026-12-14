@@ -107,11 +107,21 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
     (["inspect", "refresh_contract"].includes(probe?.recovery?.next_action) ||
       (Array.isArray(probe.schema.violations) &&
         probe.schema.violations.some((v) =>
-          ["parameter_contract_unavailable", "invalid_capability", "parameter_contract_conflict",
-            "dictionary_contract_conflict", "dictionary_contract_invalid", "dictionary_contract_unsupported"].includes(v?.type),
+          [
+            "parameter_contract_unavailable",
+            "invalid_capability",
+            "parameter_contract_conflict",
+            "dictionary_contract_conflict",
+            "dictionary_contract_invalid",
+            "dictionary_contract_unsupported",
+          ].includes(v?.type),
         )))
   )
-    return guidance("inspect", "contract_refresh_required", "Inspect the current contract. Do not guess input values or execute.");
+    return guidance(
+      "inspect",
+      "contract_refresh_required",
+      "Inspect the current contract. Do not guess input values or execute.",
+    );
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
@@ -140,9 +150,15 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
     actions.some((action) => action !== "execute");
   if (
-    probe?.schema == null && probe?.executable === true && !reason &&
-    (probe.status === undefined || probe.status === 1) && !conflicting &&
-    usableQuote && quote?.exact === true && r?.callable === true && r.next_action === "execute"
+    probe?.schema == null &&
+    probe?.executable === true &&
+    !reason &&
+    (probe.status === undefined || probe.status === 1) &&
+    !conflicting &&
+    usableQuote &&
+    quote?.exact === true &&
+    r?.callable === true &&
+    r.next_action === "execute"
   )
     return guidance(
       "review_and_call",
@@ -150,8 +166,12 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
       "Price only; inputs were not checked. If you know the current inputs and cost is authorized, Call directly. Probe schema only if needed.",
     );
   if (
-    probe?.executable === true && (probe.status === undefined || probe.status === 1) &&
-    probe.schema?.valid === true && !probe.schema.violations?.length && !conflicting && !reason
+    probe?.executable === true &&
+    (probe.status === undefined || probe.status === 1) &&
+    probe.schema?.valid === true &&
+    !probe.schema.violations?.length &&
+    !conflicting &&
+    !reason
   )
     return guidance(
       "review_and_call",
