@@ -2,10 +2,11 @@ import { createServer } from 'node:http';
 
 // Synthetic loopback-only fixture. It never accesses a provider.
 const resource = 'fixture.resource.v1';
-const checks = ['schema', 'permissions', 'provider_identity', 'freshness'].map((name) => ({ name, status: 'passed' }));
+const checkNames = ['schema', 'authentication', 'permissions', 'provider_identity', 'freshness'];
+const checks = checkNames.map((name) => ({ name, status: 'passed' }));
 const tool = {
   tool_id: resource, verification_status: 'verified',
-  verification: { status: 'verified', checks, expires_at: '2099-01-01T00:00:00Z' },
+  verification: { status: 'verified', checks, required_checks: checkNames, expires_at: '2099-01-01T00:00:00Z' },
   execution_restrictions: { callable: true }, params: [{ name: 'objects', type: 'array', required: true }],
 };
 const server = createServer(async (request, response) => {

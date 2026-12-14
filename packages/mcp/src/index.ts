@@ -182,6 +182,8 @@ export interface QverisServerOptions {
   includeDeprecatedAliases?: boolean;
   /** Explicit opt-in by an embedding host; the default server never adds this tool. */
   directResource?: ReturnType<typeof createDirectResource>;
+  /** Experimental hosts may deny generic execution while retaining its tool definition. */
+  blockGenericCalls?: boolean;
   /** Largest combined number of array elements and object keys accepted in one tool call (default: 10,000). */
   maxToolInputElements?: number;
 }
@@ -743,7 +745,14 @@ export function createQverisServer(
   // Register aliases too, since stale clients may still invoke names hidden from discovery.
   for (const { name, description } of listQverisMcpTools()) {
     mcpServer.registerTool(name, { description, inputSchema: z.object({}).catchall(z.unknown()) }, async (args) =>
-      trackOperation(server, () => executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall)),
+      options.blockGenericCalls && (name === 'call' || name === 'execute_tool')
+        ? {
+            isError: true,
+            content: [{ type: 'text', text: 'Generic execution is disabled in this experimental host.' }],
+          }
+        : trackOperation(server, () =>
+            executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall),
+          ),
     );
   }
 
@@ -754,7 +763,26 @@ export function createQverisServer(
     mcpServer.registerTool(
       direct.definition.name,
       { description: direct.definition.description, inputSchema: z.object({}).catchall(z.unknown()) },
-      async (args) => trackOperation(server, () => direct.invoke(args)),
+      async (args) =>
+        trackOperation(server, () =>
+          direct.invoke(args, async ({ resourceLabel, parameters, unitPrice, totalPrice }) => {
+            if (!server.getClientCapabilities()?.elicitation?.form) return false;
+            try {
+              const answer = await server.elicitInput({
+                mode: 'form',
+                message: `Approve one call to ${resourceLabel} with parameters ${JSON.stringify(parameters)}? Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
+                requestedSchema: {
+                  type: 'object',
+                  properties: { confirm: { type: 'boolean', title: 'Approve this single call?' } },
+                  required: ['confirm'],
+                },
+              });
+              return answer.action === 'accept' && answer.content?.confirm === true;
+            } catch {
+              return false;
+            }
+          }),
+        ),
     );
   }
 

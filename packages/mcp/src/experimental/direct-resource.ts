@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { QverisClient } from '../api/client.js';
+import type { BillingRule, ExecutionRestrictions } from '../types.js';
 import { probeGuidance, isPublicContext } from '../execution-guidance.js';
 
 const field = z
@@ -13,13 +14,29 @@ const field = z
 const outputField = z
   .object({ name: field.shape.name, type: z.enum(['string', 'number', 'integer', 'boolean']) })
   .strict();
+const approvedObject = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((value) =>
+    Array.from(value).every((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return (
+        code > 31 &&
+        !(code >= 127 && code <= 159) &&
+        !(code >= 0x202a && code <= 0x202e) &&
+        !(code >= 0x2066 && code <= 0x2069)
+      );
+    }),
+  );
 const contractSchema = z
   .object({
     tool_id: z.string().min(1).max(256),
+    resource_label: approvedObject,
     read_only_confirmed: z.literal(true),
     fields: z.array(field).min(1).max(16),
     object_input: field.shape.name,
-    approved_objects: z.array(z.string().min(1).max(128)).min(1).max(100),
+    approved_objects: z.array(approvedObject).min(1).max(100),
     object_output: field.shape.name,
     timestamp_field: field.shape.name,
     value_field: field.shape.name,
@@ -28,6 +45,13 @@ const contractSchema = z
   .strict();
 export type DirectContract = z.infer<typeof contractSchema>;
 export type Variant = 'append' | 'name' | 'description' | 'steps';
+export type DirectMode = 'guarded-zero' | 'approved-unlimited';
+export type DirectApproval = (info: {
+  resourceLabel: string;
+  parameters: Record<string, unknown>;
+  unitPrice: number;
+  totalPrice: number;
+}) => Promise<boolean>;
 
 export function parseDirectContract(value: unknown): DirectContract {
   const contract = contractSchema.parse(value);
@@ -64,6 +88,43 @@ function matchesType(value: unknown, type: string): boolean {
     value.every((item) => matchesType(item, 'string')) &&
     new Set(value).size === value.length
   );
+}
+
+function licenseKnown(restrictions: ExecutionRestrictions | undefined): boolean {
+  return (
+    restrictions?.callable === true &&
+    restrictions.authentication === 'ready' &&
+    restrictions.eligibility === 'not_required' &&
+    ['not_required', 'approved'].includes(restrictions.license) &&
+    restrictions.commercial_use === 'allowed' &&
+    restrictions.region_status === 'ready' &&
+    restrictions.technical === 'ready' &&
+    restrictions.allowed_actions?.includes('execute') === true &&
+    !restrictions.blocked_actions?.includes('execute')
+  );
+}
+
+function fixedUnitPrice(billing: BillingRule | undefined, total: number): number | undefined {
+  const price = billing?.price;
+  if (
+    billing?.metering_mode !== 'call_count' ||
+    billing.billing_unit !== 'call' ||
+    typeof billing.snapshot_version !== 'string' ||
+    !billing.snapshot_version ||
+    !Array.isArray(billing.price_breakdown) ||
+    billing.price_breakdown.length !== 0 ||
+    !Array.isArray(billing.pricing_dimensions) ||
+    billing.pricing_dimensions.length !== 0 ||
+    billing.minimum_charge_credits !== 0 ||
+    price?.per !== 1 ||
+    typeof price.amount_credits !== 'number' ||
+    !Number.isFinite(price.amount_credits) ||
+    !Number.isSafeInteger(price.amount_credits * 1_000_000) ||
+    price.amount_credits < 0 ||
+    price.amount_credits !== total
+  )
+    return undefined;
+  return price.amount_credits;
 }
 
 function schemaFor(contract: DirectContract, variant: Variant) {
@@ -106,6 +167,7 @@ export function createDirectResource(
   sessionId: string,
   variant: Variant,
   authorizedOnce: boolean,
+  mode: DirectMode = 'guarded-zero',
 ) {
   contract = parseDirectContract(contract);
   let grant = authorizedOnce;
@@ -113,9 +175,13 @@ export function createDirectResource(
   let inFlight = false;
   const name = variant === 'name' ? 'fetch_structured_records' : 'retrieve_structured_data';
   const description =
-    variant === 'description'
-      ? 'Retrieve the configured records for the supplied fields and objects; execution requires host approval and a server-enforced zero-credit guard.'
-      : 'Retrieve structured records for the supplied objects. Host authorization and a server-enforced zero-credit guard are required.';
+    mode === 'approved-unlimited'
+      ? variant === 'description'
+        ? 'Retrieve the configured records for the supplied fields and objects; each execution requires client approval of the exact price, with no enforced price cap.'
+        : 'Retrieve configured structured records. A current exact price and explicit client approval are required for each execution; no price cap is enforced.'
+      : variant === 'description'
+        ? 'Retrieve the configured records for the supplied fields and objects; execution requires host approval and a server-enforced zero-credit guard.'
+        : 'Retrieve structured records for the supplied objects. Host authorization and a server-enforced zero-credit guard are required.';
   const definition = {
     name,
     description,
@@ -130,7 +196,7 @@ export function createDirectResource(
     },
   };
 
-  async function invoke(input: Record<string, unknown>): Promise<Result> {
+  async function invoke(input: Record<string, unknown>, approve?: DirectApproval): Promise<Result> {
     if (!client) return reply({ status: 'blocked', reason: 'authentication_required' }, true);
     const keys = contract.fields.map((entry) => entry.name);
     const allowed = new Set([...keys, ...(variant === 'steps' ? ['phase'] : [])]);
@@ -161,14 +227,21 @@ export function createDirectResource(
         throw new Error('contract_unavailable');
       const tool = details.results[0];
       const checks = tool.verification?.checks;
+      const requiredChecks = tool.verification?.required_checks;
       const expires = tool.verification?.expires_at;
       if (
         tool.tool_id !== contract.tool_id ||
         tool.verification_status !== 'verified' ||
         tool.verification?.status !== 'verified' ||
         !Array.isArray(checks) ||
-        !['schema', 'permissions', 'provider_identity', 'freshness'].every((name) =>
-          checks.some((check) => check.name === name && check.status === 'passed'),
+        !Array.isArray(requiredChecks) ||
+        !['schema', 'authentication', 'permissions', 'provider_identity', 'freshness'].every((name) =>
+          requiredChecks.includes(name),
+        ) ||
+        !requiredChecks.every(
+          (name) =>
+            checks.filter((check) => check.name === name).length === 1 &&
+            checks.some((check) => check.name === name && check.status === 'passed'),
         ) ||
         typeof expires !== 'string' ||
         !Number.isFinite(Date.parse(expires)) ||
@@ -183,7 +256,8 @@ export function createDirectResource(
         const matches = tool.params.filter(
           (param) => typeof param === 'object' && param !== null && !Array.isArray(param) && param.name === entry.name,
         );
-        const remote = matches[0] as { type?: unknown; required?: unknown; enum?: unknown } | undefined;
+        const remote = matches[0] as
+          { type?: unknown; required?: unknown; enum?: unknown; items?: unknown } | undefined;
         if (
           matches.length !== 1 ||
           remote?.type !== (entry.type === 'string_list' ? 'array' : entry.type) ||
@@ -192,6 +266,17 @@ export function createDirectResource(
           throw new Error('contract_mismatch');
         if (remote.enum !== undefined && (!Array.isArray(remote.enum) || !remote.enum.includes(params[entry.name])))
           throw new Error('parameter_not_verified');
+        if (mode === 'approved-unlimited' && entry.name === contract.object_input) {
+          const items = remote.items as { type?: unknown; enum?: unknown } | undefined;
+          if (
+            !items ||
+            items.type !== 'string' ||
+            !Array.isArray(items.enum) ||
+            !items.enum.every((value) => typeof value === 'string') ||
+            objects.some((value) => !(items.enum as string[]).includes(value))
+          )
+            throw new Error('authorization_scope_unverified');
+        }
       }
       const probe = await client.probeTool(contract.tool_id, {
         parameters: params,
@@ -206,23 +291,95 @@ export function createDirectResource(
         !probe.execution_restrictions.allowed_actions?.includes('execute') ||
         probe.schema?.valid !== true ||
         probe.executable !== true ||
-        !probe.execution_constraints_supported?.includes('require_zero_quote_v1') ||
         probe.quote?.currency !== 'credits' ||
         probe.quote.exact !== true ||
-        probe.quote.estimate_credits !== 0
+        typeof probe.quote.estimate_credits !== 'number' ||
+        !Number.isFinite(probe.quote.estimate_credits) ||
+        probe.quote.estimate_credits < 0 ||
+        (mode === 'guarded-zero' &&
+          (!probe.execution_constraints_supported?.includes('require_zero_quote_v1') ||
+            probe.quote.estimate_credits !== 0))
       ) {
         throw new Error('zero_price_or_permission_unverified');
+      }
+      let unitPrice: number | undefined;
+      if (mode === 'approved-unlimited') {
+        if (!licenseKnown(tool.execution_restrictions) || !licenseKnown(probe.execution_restrictions)) {
+          throw new Error('permission_or_license_unverified');
+        }
+        unitPrice = fixedUnitPrice(tool.billing_rule, probe.quote.estimate_credits);
+        if (unitPrice === undefined) throw new Error('unit_price_unverified');
       }
       if (phase === 'prepare') {
         prepared = fingerprint;
         return reply({ status: 'prepared', execution_authorized: false });
       }
       prepared = undefined;
+      let callSearchId = details.search_id;
+      if (mode === 'approved-unlimited') {
+        if (unitPrice === undefined) throw new Error('unit_price_unverified');
+        if (JSON.stringify(params).length > 3000) throw new Error('approval_payload_too_large');
+        const approvedContract = JSON.stringify([
+          tool.params,
+          tool.verification_status,
+          tool.verification,
+          tool.execution_restrictions,
+          tool.billing_rule,
+        ]);
+        const approvedQuote = JSON.stringify(probe.quote);
+        if (
+          !approve ||
+          !(await approve({
+            resourceLabel: contract.resource_label,
+            parameters: structuredClone(params),
+            unitPrice,
+            totalPrice: probe.quote.estimate_credits,
+          }))
+        ) {
+          throw new Error('client_approval_required');
+        }
+        const fresh = await client.getToolsByIds({ tool_ids: [contract.tool_id], session_id: sessionId });
+        const freshTool = fresh.results?.[0];
+        if (
+          !fresh.search_id ||
+          isPublicContext(fresh.search_id) ||
+          fresh.results?.length !== 1 ||
+          Date.parse(expires) <= Date.now() ||
+          freshTool?.tool_id !== tool.tool_id ||
+          JSON.stringify([
+            freshTool.params,
+            freshTool.verification_status,
+            freshTool.verification,
+            freshTool.execution_restrictions,
+            freshTool.billing_rule,
+          ]) !== approvedContract
+        ) {
+          throw new Error('contract_or_price_changed');
+        }
+        const recheck = await client.probeTool(contract.tool_id, {
+          parameters: params,
+          checks: ['schema', 'quote'],
+          live_budget: 'none',
+        });
+        if (
+          recheck.verification_status !== 'verified' ||
+          probeGuidance(recheck, true).action !== 'review_and_call' ||
+          !licenseKnown(recheck.execution_restrictions) ||
+          recheck.schema?.valid !== true ||
+          recheck.executable !== true ||
+          recheck.quote?.currency !== 'credits' ||
+          recheck.quote.exact !== true ||
+          JSON.stringify(recheck.quote) !== approvedQuote
+        ) {
+          throw new Error('contract_or_price_changed');
+        }
+        callSearchId = fresh.search_id;
+      }
       const response = await client.executeTool(contract.tool_id, {
-        search_id: details.search_id,
+        search_id: callSearchId,
         session_id: sessionId,
         parameters: params,
-        require_zero_quote: true,
+        ...(mode === 'guarded-zero' ? { require_zero_quote: true } : {}),
         respond_with: 'full',
       });
       executionId =
@@ -282,6 +439,12 @@ export function createDirectResource(
         'contract_mismatch',
         'parameter_not_verified',
         'zero_price_or_permission_unverified',
+        'unit_price_unverified',
+        'permission_or_license_unverified',
+        'authorization_scope_unverified',
+        'client_approval_required',
+        'approval_payload_too_large',
+        'contract_or_price_changed',
         'receipt_or_data_unverified',
         'result_fields_unverified',
         'result_objects_unverified',

@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QverisClient } from '../api/client.js';
 import { createQverisServer } from '../index.js';
@@ -7,6 +8,7 @@ import { createDirectResource, parseDirectContract, type Variant } from './direc
 
 const contract = parseDirectContract({
   tool_id: 'fixture.resource.v1',
+  resource_label: 'Synthetic data resource',
   read_only_confirmed: true,
   fields: [{ name: 'objects', type: 'string_list', description: 'Object keys' }],
   object_input: 'objects',
@@ -20,14 +22,15 @@ const contract = parseDirectContract({
     { name: 'value', type: 'number' },
   ],
 });
-const checks = ['schema', 'permissions', 'provider_identity', 'freshness'].map((name) => ({ name, status: 'passed' }));
+const checkNames = ['schema', 'authentication', 'permissions', 'provider_identity', 'freshness'];
+const checks = checkNames.map((name) => ({ name, status: 'passed' }));
 const details = () => ({
   search_id: 'fixture-search',
   results: [
     {
       tool_id: contract.tool_id,
       verification_status: 'verified',
-      verification: { status: 'verified', checks, expires_at: '2099-01-01T00:00:00Z' },
+      verification: { status: 'verified', checks, required_checks: checkNames, expires_at: '2099-01-01T00:00:00Z' },
       execution_restrictions: { callable: true },
       params: [{ name: 'objects', type: 'array', required: true }],
     },
@@ -64,6 +67,44 @@ function fake() {
 }
 function action(client: ReturnType<typeof fake>, variant: Variant = 'append', grant = true) {
   return createDirectResource(contract, client as unknown as QverisClient, 'fixture-session', variant, grant);
+}
+function unlimitedClient() {
+  const client = fake();
+  const rights = {
+    callable: true,
+    authentication: 'ready',
+    allowed_actions: ['execute'],
+    eligibility: 'not_required',
+    license: 'approved',
+    commercial_use: 'allowed',
+    region_status: 'ready',
+    technical: 'ready',
+  };
+  const d = {
+    ...details(),
+    results: details().results.map((item) => ({
+      ...item,
+      execution_restrictions: rights,
+      params: [{ ...item.params[0], items: { type: 'string', enum: ['fixture_a', 'fixture_b'] } }],
+      billing_rule: {
+        metering_mode: 'call_count',
+        billing_unit: 'call',
+        snapshot_version: 'fixture-v1',
+        price_breakdown: [],
+        pricing_dimensions: [],
+        minimum_charge_credits: 0,
+        price: { per: 1, amount_credits: 3 },
+      },
+    })),
+  };
+  const p = {
+    ...probe(),
+    execution_restrictions: rights,
+    quote: { currency: 'credits', exact: true, estimate_credits: 3 },
+  };
+  client.getToolsByIds.mockResolvedValue(d);
+  client.probeTool.mockResolvedValue(p);
+  return client;
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -112,6 +153,23 @@ describe('direct resource admission and receipts', () => {
     );
     expect(client.getToolsByIds).not.toHaveBeenCalled();
     expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('does not let concurrent requests reuse the same host grant', async () => {
+    const client = fake();
+    let release!: (value: ReturnType<typeof details>) => void;
+    client.getToolsByIds.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const direct = action(client);
+    const first = direct.invoke(args);
+    const concurrent = await direct.invoke(args);
+    expect(concurrent.structuredContent?.reason).toBe('operation_in_progress');
+    release(details());
+    expect((await first).structuredContent?.status).toBe('completed');
+    expect(client.executeTool).toHaveBeenCalledTimes(1);
   });
 
   it.each(['unverified', 'mismatch', 'expired', 'public', 'missing_permission'])(
@@ -246,5 +304,200 @@ describe('direct resource admission and receipts', () => {
       '/api/v1/tools/execute',
     ]);
     expect(requests[2].body.require_zero_quote).toBe(true);
+  });
+
+  it('requires a host authorization and a separate approval callback for nonzero execution', async () => {
+    const client = unlimitedClient();
+    const noGrant = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      false,
+      'approved-unlimited',
+    );
+    expect((await noGrant.invoke(args, async () => true)).structuredContent?.reason).toBe(
+      'host_authorization_required',
+    );
+    const noApproval = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    expect((await noApproval.invoke(args)).structuredContent?.reason).toBe('client_approval_required');
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('requires an exact fixed unit price and checks it again after the user approves', async () => {
+    const client = unlimitedClient();
+    const approve = vi.fn().mockResolvedValue(true);
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    expect((await direct.invoke(args, approve)).structuredContent?.status).toBe('completed');
+    expect(approve).toHaveBeenCalledWith({
+      resourceLabel: 'Synthetic data resource',
+      parameters: args,
+      unitPrice: 3,
+      totalPrice: 3,
+    });
+    expect(client.getToolsByIds).toHaveBeenCalledTimes(2);
+    expect(client.probeTool).toHaveBeenCalledTimes(2);
+    expect(client.executeTool).toHaveBeenCalledTimes(1);
+    expect(client.executeTool.mock.calls[0][1]).not.toHaveProperty('require_zero_quote');
+    await direct.invoke(args, approve);
+    expect(client.executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    'unknown_unit',
+    'unknown_license',
+    'unknown_scope',
+    'changed_quote',
+    'changed_quote_basis',
+    'changed_contract',
+    'declined',
+  ])('blocks unlimited execution when %s', async (reason) => {
+    const client = unlimitedClient();
+    if (reason === 'unknown_unit') {
+      const initial = await client.getToolsByIds();
+      initial.results[0].billing_rule.price.per = undefined as unknown as number;
+      client.getToolsByIds.mockResolvedValue(initial);
+    }
+    if (reason === 'unknown_license') {
+      const initial = await client.getToolsByIds();
+      initial.results[0].execution_restrictions.license = 'unknown';
+      client.getToolsByIds.mockResolvedValue(initial);
+    }
+    if (reason === 'unknown_scope') {
+      const initial = await client.getToolsByIds();
+      initial.results[0].params[0].items.enum = [];
+      client.getToolsByIds.mockResolvedValue(initial);
+    }
+    if (reason === 'changed_quote') {
+      const initial = await client.probeTool();
+      client.probeTool
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce({ ...initial, quote: { ...initial.quote, estimate_credits: 4 } });
+    }
+    if (reason === 'changed_quote_basis') {
+      const initial = await client.probeTool();
+      client.probeTool
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce({ ...initial, quote: { ...initial.quote, basis: 'changed' } });
+    }
+    if (reason === 'changed_contract')
+      client.getToolsByIds.mockResolvedValueOnce(await client.getToolsByIds()).mockResolvedValueOnce(details());
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    const result = await direct.invoke(args, async () => reason !== 'declined');
+    expect(result.isError).toBe(true);
+    if (reason === 'unknown_license') expect(result.structuredContent?.reason).toBe('permission_or_license_unverified');
+    if (reason === 'unknown_scope') expect(result.structuredContent?.reason).toBe('authorization_scope_unverified');
+    if (reason === 'unknown_unit') expect(result.structuredContent?.reason).toBe('unit_price_unverified');
+    if (reason === 'declined') expect(result.structuredContent?.reason).toBe('client_approval_required');
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('requires an actual MCP client approval (supports elicitation: %s)', async (supports) => {
+    const client = unlimitedClient();
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    const server = createQverisServer(client as unknown as QverisClient, 's', {
+      directResource: direct,
+      blockGenericCalls: true,
+    });
+    const peer = new Client(
+      { name: 'local-fixture', version: '1' },
+      { capabilities: supports ? { elicitation: { form: {} } } : {} },
+    );
+    let prompt = '';
+    if (supports)
+      peer.setRequestHandler(ElicitRequestSchema, async (request) => {
+        prompt = request.params.message;
+        return { action: 'accept', content: { confirm: true } };
+      });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([peer.connect(a), server.connect(b)]);
+    const generic = await peer.callTool({
+      name: 'call',
+      arguments: { tool_id: 'fixture', search_id: 'fixture', params_to_tool: {} },
+    });
+    expect(generic.isError).toBe(true);
+    const legacy = await peer.callTool({
+      name: 'execute_tool',
+      arguments: { tool_id: 'fixture', search_id: 'fixture', params_to_tool: {} },
+    });
+    expect(legacy.isError).toBe(true);
+    const result = await peer.callTool({ name: direct.definition.name, arguments: args });
+    if (supports) {
+      expect(result.structuredContent?.status).toBe('completed');
+      expect(prompt).toContain('3 credits per call');
+      expect(prompt).toContain('No server-enforced price cap');
+      expect(client.executeTool).toHaveBeenCalledTimes(1);
+    } else {
+      expect(result.isError).toBe(true);
+      expect(client.executeTool).not.toHaveBeenCalled();
+    }
+    await peer.close();
+  });
+
+  it('cannot turn a nonzero maximum into an execution guarantee', async () => {
+    const client = unlimitedClient();
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    expect((await direct.invoke({ ...args, max_credits: 10 }, async () => true)).structuredContent?.reason).toBe(
+      'invalid_parameters',
+    );
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('does not execute when an elicitation-capable client declines', async () => {
+    const client = unlimitedClient();
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    const server = createQverisServer(client as unknown as QverisClient, 's', {
+      directResource: direct,
+      blockGenericCalls: true,
+    });
+    const peer = new Client({ name: 'local-fixture', version: '1' }, { capabilities: { elicitation: { form: {} } } });
+    peer.setRequestHandler(ElicitRequestSchema, async () => ({ action: 'decline' }));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([peer.connect(a), server.connect(b)]);
+    expect((await peer.callTool({ name: direct.definition.name, arguments: args })).isError).toBe(true);
+    expect(client.executeTool).not.toHaveBeenCalled();
+    await peer.close();
   });
 });

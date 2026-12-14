@@ -1,5 +1,6 @@
 {
   "tool_id": "fixture.resource.v1",
+  "resource_label": "Synthetic data resource",
   "read_only_confirmed": true,
   "fields": [
     { "name": "objects", "type": "string_list", "description": "Approved object keys" }

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const useHttp = process.argv.includes('--http');
+const unlimited = process.argv.includes('--unlimited');
+if (useHttp && unlimited) throw new Error('Unlimited approval fixture supports only the no-network preload');
 const mock = useHttp ? spawn(process.execPath, [join(root, 'examples/direct-resource-mock.mjs')], { stdio: ['ignore', 'pipe', 'inherit'] }) : undefined;
 const port = mock ? await new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error('mock startup timed out')), 10000);
@@ -15,15 +17,21 @@ const port = mock ? await new Promise((resolve, reject) => {
 
 async function run(variant, testCalls = false) {
   const child = spawn(process.execPath, [join(root, 'dist/experimental/direct-entry.js'), '--variant', variant,
-    '--contract', join(root, 'examples/direct-resource.fixture.json'), '--authorize-once'], {
+    '--contract', join(root, 'examples/direct-resource.fixture.json'), unlimited ? '--authorize-unlimited-once' : '--authorize-once'], {
     cwd: root, env: { PATH: process.env.PATH, LANG: 'C.UTF-8', QVERIS_API_KEY: 'fixture', QVERIS_BASE_URL: `http://127.0.0.1:${port}/api/v1`, QVERIS_MAX_RETRIES: '0',
-      ...(useHttp ? {} : { NODE_OPTIONS: `--import=${join(root, 'examples/direct-resource-preload.mjs')}` }) },
+      ...(useHttp ? {} : { NODE_OPTIONS: `--import=${join(root, 'examples/direct-resource-preload.mjs')}` }),
+      ...(unlimited ? { FIXTURE_PAID: '1' } : {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   child.stderr.resume();
   const pending = new Map();
   createInterface({ input: child.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
+    if (message.method === 'elicitation/create') {
+      assert.ok(unlimited && message.params.message.includes('No server-enforced price cap'));
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { action: 'accept', content: { confirm: true } } })}\n`);
+      return;
+    }
     pending.get(message.id)?.(message);
   });
   let id = 0;
@@ -34,7 +42,7 @@ async function run(variant, testCalls = false) {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
   });
   try {
-    const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'local-fixture', version: '1' } });
+    const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: unlimited ? { elicitation: { form: {} } } : {}, clientInfo: { name: 'local-fixture', version: '1' } });
     assert.ok(init.result);
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const list = await request('tools/list', {});
@@ -70,5 +78,6 @@ try {
   assert.equal(steps.at(-1).inputSchema.properties.phase.type, 'string');
   console.log(JSON.stringify({ control_tools: control.length, augmented_tools: append.length, name_only: true,
     description_only: true, steps_group: 'prepare_then_execute', direct_result: 'two synthetic records',
-    authorization: 'one execution per process', upstream: useHttp ? 'loopback-http' : 'in-process-fetch-fixture', external_requests: 0 }));
+    authorization: unlimited ? 'synthetic client approval plus one execution per process' : 'one execution per process',
+    upstream: useHttp ? 'loopback-http' : 'in-process-fetch-fixture', external_requests: 0 }));
 } finally { mock?.kill(); }
