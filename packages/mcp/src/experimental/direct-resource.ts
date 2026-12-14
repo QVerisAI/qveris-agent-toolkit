@@ -299,7 +299,18 @@ export function createDirectResource(
       // A stale catalog endorsement must not prevent this read-only preflight.
       // It still cannot authorize dispatch without independent evidence for all
       // of the facts previously carried by that endorsement.
-      if (!catalogEvidenceCurrent || !legacyContractAdmission) throw new Error('contract_unverified');
+      if (!catalogEvidenceCurrent || !legacyContractAdmission) {
+        return reply(
+          {
+            status: 'blocked',
+            reason: 'contract_unverified',
+            probe_response_received: true,
+            execution_authorized: false,
+            next_action: 'review_contract_and_permissions',
+          },
+          true,
+        );
+      }
       if (
         probe.verification_status !== 'verified' ||
         probeGuidance(probe, true).action !== 'review_and_call' ||

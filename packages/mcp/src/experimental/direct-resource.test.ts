@@ -226,7 +226,12 @@ describe('direct resource admission and receipts', () => {
         'append',
         true,
       ).invoke(args);
-      expect(result.structuredContent?.reason).toBe('contract_unverified');
+      expect(result.structuredContent).toMatchObject({
+        reason: 'contract_unverified',
+        probe_response_received: true,
+        execution_authorized: false,
+        next_action: 'review_contract_and_permissions',
+      });
       preflightCount += client.probeTool.mock.calls.length;
       dispatchCount += client.executeTool.mock.calls.length;
     }
