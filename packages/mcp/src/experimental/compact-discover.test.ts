@@ -87,4 +87,50 @@ describe('non-executable summary experiment', () => {
       'duplicate_tool_id',
     );
   });
+
+  it('preserves field provenance, array constraints, unresolved parameters and explicit denial', () => {
+    const candidate = {
+      tool_id: 'one',
+      value_source: 'catalog',
+      resolution: 'daily',
+      unverified_parameters: ['locations'],
+      input_schema: {
+        type: 'object',
+        properties: {
+          locations: {
+            type: 'array',
+            value_source: 'user',
+            resolution: 'region',
+            minItems: 1,
+            items: { type: 'string', enum: ['a', 'b'] },
+          },
+        },
+      },
+      execution_restrictions: { callable: false, next_action: 'switch_provider', warnings: ['access denied'] },
+      execution_guidance: { reason: 'catalog_execution_prohibited' },
+    };
+    const summary = compactDiscover({ results: [candidate] }, 30_000).structuredContent.results[0].summary;
+    expect(summary).toMatchObject({
+      value_source: 'catalog',
+      resolution: 'daily',
+      unverified_parameters: ['locations'],
+      guidance_reason: 'catalog_execution_prohibited',
+      restrictions: { callable: false, blocking_advice: 'switch_provider', warnings: ['access denied'] },
+      parameters: {
+        input_schema: {
+          fields: [
+            {
+              name: 'locations',
+              required: 'unknown',
+              type: 'array',
+              value_source: 'user',
+              resolution: 'region',
+              minItems: 1,
+              items: { type: 'string', enum: ['a', 'b'] },
+            },
+          ],
+        },
+      },
+    });
+  });
 });

@@ -17,6 +17,15 @@ function envelope(v: JsonObject) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(v) }], structuredContent: v };
 }
 
+function fieldConstraints(value: unknown): JsonObject {
+  if (!object(value)) return { type: 'unknown' };
+  const result: JsonObject = { type: value.type ?? 'unknown' };
+  for (const key of ['enum', 'value_source', 'resolution', 'minItems', 'maxItems', 'items']) {
+    if (key in value) result[key] = value[key];
+  }
+  return result;
+}
+
 function parameterSummary(item: JsonObject) {
   const out: JsonObject = {};
   for (const key of PARAMS) {
@@ -27,20 +36,21 @@ function parameterSummary(item: JsonObject) {
         object(p)
           ? {
               name: p.name ?? 'unknown',
-              type: p.type ?? 'unknown',
+              ...fieldConstraints(p),
               required: p.required ?? 'unknown',
-              ...(p.enum != null ? { enum: p.enum } : {}),
             }
           : { status: 'unknown' },
       );
     } else if (object(value) && object(value.properties)) {
-      const required = Array.isArray(value.required) ? value.required : [];
+      const required =
+        Array.isArray(value.required) && value.required.every((entry) => typeof entry === 'string')
+          ? value.required
+          : undefined;
       out[key] = {
         fields: Object.entries(value.properties).map(([name, p]) => ({
           name,
-          type: object(p) ? (p.type ?? 'unknown') : 'unknown',
-          required: required.includes(name),
-          ...(object(p) && p.enum != null ? { enum: p.enum } : {}),
+          ...fieldConstraints(p),
+          required: required ? required.includes(name) : 'unknown',
         })),
       };
     } else out[key] = { status: 'unknown' };
@@ -54,6 +64,7 @@ function restrictionsSummary(v: unknown) {
   const { next_action, allowed_actions: _allowed, callable: _callable, ...facts } = v;
   return {
     ...facts,
+    ...(v.callable === false ? { callable: false } : {}),
     ...(typeof next_action === 'string' && next_action !== 'execute' ? { blocking_advice: next_action } : {}),
   };
 }
@@ -104,9 +115,15 @@ export function compactDiscover(full: JsonObject, maxBytes: number) {
       task_truncated: description.length > 240,
       object_scope: item.object_scope ?? 'unknown',
       granularity: item.granularity ?? 'unknown',
+      ...(item.value_source !== undefined ? { value_source: item.value_source } : {}),
+      ...(item.resolution !== undefined ? { resolution: item.resolution } : {}),
+      ...(item.unverified_parameters !== undefined ? { unverified_parameters: item.unverified_parameters } : {}),
       parameters: parameterSummary(item),
       price: Object.keys(price).length ? price : 'unknown',
       restrictions: restrictionsSummary(item.execution_restrictions),
+      ...(object(item.execution_guidance) && item.execution_guidance.reason != null
+        ? { guidance_reason: item.execution_guidance.reason }
+        : {}),
       verification: verificationSummary(item),
       omitted: 'Original details, full parameter constraints and omitted fields require Inspect.',
     };
