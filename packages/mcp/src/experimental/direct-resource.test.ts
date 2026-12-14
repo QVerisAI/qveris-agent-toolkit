@@ -234,6 +234,37 @@ describe('direct resource admission and receipts', () => {
     expect(dispatchCount).toBe(0);
   });
 
+  it('probes a contract with an additional optional field without widening dispatch', async () => {
+    const client = fake();
+    const candidate = details();
+    candidate.results[0].params.push({ name: 'optional_field', type: 'string', required: false });
+    client.getToolsByIds.mockResolvedValue(candidate);
+    const result = await action(client).invoke(args);
+    expect(result.structuredContent?.reason).toBe('contract_unverified');
+    expect(client.probeTool).toHaveBeenCalledTimes(1);
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing_required', 'unknown_required'])(
+    'does not probe or execute a %s parameter contract',
+    async (scenario) => {
+      const client = fake();
+      const candidate = details();
+      candidate.results[0].params.push({
+        name: 'other_field',
+        type: 'string',
+        required: scenario === 'missing_required',
+      });
+      if (scenario === 'unknown_required') {
+        (candidate.results[0].params[1] as { required?: boolean }).required = undefined;
+      }
+      client.getToolsByIds.mockResolvedValue(candidate);
+      expect((await action(client).invoke(args)).structuredContent?.reason).toBe('contract_mismatch');
+      expect(client.probeTool).not.toHaveBeenCalled();
+      expect(client.executeTool).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(['nonzero', 'unknown', 'guard_missing', 'invalid', 'restricted'])(
     'blocks %s preflight without executing',
     async (reason) => {

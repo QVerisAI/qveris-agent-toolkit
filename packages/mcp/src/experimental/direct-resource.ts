@@ -251,10 +251,20 @@ export function createDirectResource(
         prohibited(tool.execution_restrictions) ||
         tool.execution_restrictions.next_action === 'switch_provider' ||
         tool.execution_restrictions.blocked_actions?.includes('execute') ||
-        !Array.isArray(tool.params) ||
-        tool.params.length !== contract.fields.length
+        !Array.isArray(tool.params)
       )
         throw new Error('contract_unverified');
+      const remoteNames = new Set<string>();
+      let legacyContractAdmission = tool.params.length === contract.fields.length;
+      for (const param of tool.params) {
+        if (!param || typeof param !== 'object' || Array.isArray(param)) throw new Error('contract_mismatch');
+        const entry = param as { name?: unknown; required?: unknown };
+        if (typeof entry.name !== 'string' || remoteNames.has(entry.name) || typeof entry.required !== 'boolean')
+          throw new Error('contract_mismatch');
+        remoteNames.add(entry.name);
+        if (!entry.required) legacyContractAdmission = false;
+        if (entry.required && !keys.includes(entry.name)) throw new Error('contract_mismatch');
+      }
       for (const entry of contract.fields) {
         const matches = tool.params.filter(
           (param) => typeof param === 'object' && param !== null && !Array.isArray(param) && param.name === entry.name,
@@ -264,7 +274,7 @@ export function createDirectResource(
         if (
           matches.length !== 1 ||
           remote?.type !== (entry.type === 'string_list' ? 'array' : entry.type) ||
-          remote.required !== true
+          typeof remote.required !== 'boolean'
         )
           throw new Error('contract_mismatch');
         if (remote.enum !== undefined && (!Array.isArray(remote.enum) || !remote.enum.includes(params[entry.name])))
@@ -289,7 +299,7 @@ export function createDirectResource(
       // A stale catalog endorsement must not prevent this read-only preflight.
       // It still cannot authorize dispatch without independent evidence for all
       // of the facts previously carried by that endorsement.
-      if (!catalogEvidenceCurrent) throw new Error('contract_unverified');
+      if (!catalogEvidenceCurrent || !legacyContractAdmission) throw new Error('contract_unverified');
       if (
         probe.verification_status !== 'verified' ||
         probeGuidance(probe, true).action !== 'review_and_call' ||
