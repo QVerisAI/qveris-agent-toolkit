@@ -158,9 +158,15 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes('execute')) ||
     actions.some((action) => action !== 'execute');
   if (
-    probe.schema == null && probe.executable === true && !reason &&
-    (probe.status === undefined || probe.status === 1) && !conflicting &&
-    usableQuote && quote?.exact === true && r?.callable === true && r.next_action === 'execute'
+    probe.schema == null &&
+    probe.executable === true &&
+    !reason &&
+    (probe.status === undefined || probe.status === 1) &&
+    !conflicting &&
+    usableQuote &&
+    quote?.exact === true &&
+    r?.callable === true &&
+    r.next_action === 'execute'
   )
     return guidance(
       'review_and_call',
@@ -168,8 +174,12 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
       'Price only; inputs were not checked. If you know the current inputs and cost is authorized, Call directly. Probe schema only if needed.',
     );
   if (
-    probe.executable === true && (probe.status === undefined || probe.status === 1) &&
-    probe.schema?.valid === true && !probe.schema.violations?.length && !conflicting && !reason
+    probe.executable === true &&
+    (probe.status === undefined || probe.status === 1) &&
+    probe.schema?.valid === true &&
+    !probe.schema.violations?.length &&
+    !conflicting &&
+    !reason
   )
     return guidance(
       'review_and_call',

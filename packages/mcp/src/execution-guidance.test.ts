@@ -33,7 +33,9 @@ const expected: Record<string, string> = {
 it('keeps quote-only results separate from input validation and respects explicit restrictions', async () => {
   for (const next_action of ['execute', 'probe']) {
     const wire = {
-      executable: true, status: 1, exists: true,
+      executable: true,
+      status: 1,
+      exists: true,
       execution_restrictions: { next_action, callable: next_action === 'execute' },
       recovery: { next_action },
       quote: { currency: 'credits', exact: true, estimate_credits: 0 },
@@ -41,13 +43,16 @@ it('keeps quote-only results separate from input validation and respects explici
     const executeTool = vi.fn();
     const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
     const result = await executeQverisMcpTool(client, 'session', 'probe', {
-      tool_id: fixture.tool_id, checks: ['quote'], parameters: fixture.parameters,
+      tool_id: fixture.tool_id,
+      checks: ['quote'],
+      parameters: fixture.parameters,
     });
     expect(result.structuredContent).toMatchObject({
       ...wire,
-      execution_guidance: next_action === 'execute'
-        ? { action: 'review_and_call', reason: 'schema_not_checked', automatic: false }
-        : { action: 'stop_and_review_preflight', automatic: false },
+      execution_guidance:
+        next_action === 'execute'
+          ? { action: 'review_and_call', reason: 'schema_not_checked', automatic: false }
+          : { action: 'stop_and_review_preflight', automatic: false },
     });
     expect(executeTool).not.toHaveBeenCalled();
   }
@@ -71,7 +76,10 @@ it.each(['discover', 'cache'])('uses a matching %s route without Inspect or Prob
   expect(getToolsByIds).not.toHaveBeenCalled();
   expect(probeTool).not.toHaveBeenCalled();
   expect(executeTool).toHaveBeenCalledTimes(1);
-  expect(executeTool).toHaveBeenCalledWith(route.tool_id, expect.objectContaining({ parameters: current, search_id: route.search_id }));
+  expect(executeTool).toHaveBeenCalledWith(
+    route.tool_id,
+    expect.objectContaining({ parameters: current, search_id: route.search_id }),
+  );
 });
 
 for (const row of fixture.probe_cases) {
