@@ -73,11 +73,11 @@ describe('explicit compact discover experiment', () => {
         omitted_fields: string[];
         executable: boolean;
         next_action: string;
-        object_scope: string;
+        unknown: string[];
       };
       expect(metadata.executable).toBe(false);
       expect(metadata.next_action).toBe('inspect');
-      expect(metadata.object_scope).toBe('unknown');
+      expect(metadata.unknown).toContain('object_scope');
       expect(
         metadata.omitted_fields.every((key) =>
           ['examples', 'stats', 'last_execution_record', 'provider_description', 'why_recommended'].includes(key),
@@ -93,16 +93,67 @@ describe('explicit compact discover experiment', () => {
     expect(result.structuredContent.contract_warnings).toEqual(sample.contract_warnings);
   });
 
-  it('blocks multi-candidate oversized input with identities and explicit gaps, counting both wire formats', () => {
-    const oversized = { ...sample, results: sample.results.map((r) => ({ ...r, description: '详细'.repeat(10_000) })) };
-    const result = compactDiscover(oversized, 2500);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent.tool_ids).toEqual(['records-a', 'records-b']);
-    expect(result.structuredContent.missing_fields).toContain('parameters');
-    expect(result.structuredContent.execute_from_projection).toBe(false);
-    expect(bytes(result)).toBeLessThanOrEqual(2500);
+  it('retains safe summaries for every candidate and progressively adds full records', () => {
+    const data = {
+      ...sample,
+      results: Array.from({ length: 5 }, (_, i) => ({
+        ...sample.results[i % 2],
+        tool_id: `record-${i}`,
+        provider_name: `Source ${i}`,
+        description: 'Environmental records by location and time. '.repeat(16),
+        capabilities: [{ description: 'Coverage '.repeat(300) }],
+        categories: [{ description: 'Catalog '.repeat(45) }],
+        verification: { status: 'unverified', evidence: 'evidence '.repeat(50) },
+        execution_restrictions: { callable: false, license: 'restricted', warnings: ['do not execute'] },
+        billing_rule: { metering_mode: 'unknown', description: 'price conditions' },
+      })),
+    };
+    const result = compactDiscover(data, 40_000);
+    expect(bytes(result)).toBeLessThanOrEqual(40_000);
     expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
-    expect(() => compactDiscover(oversized, bytes(result) - 1)).toThrow('budget_too_small_for_candidate_ids');
+    const cards = result.structuredContent.results;
+    expect(cards).toHaveLength(5);
+    expect(cards.some((c) => c.compact_experiment.detail === 'summary')).toBe(true);
+    expect(cards.some((c) => c.compact_experiment.detail === 'full')).toBe(true);
+    cards.forEach((c, i) => {
+      expect(c.tool_id).toBe(data.results[i].tool_id);
+      expect(c.provider_name).toBe(data.results[i].provider_name);
+      expect(c.verification).toEqual(data.results[i].verification);
+      expect(c.billing_rule).toEqual(data.results[i].billing_rule);
+      expect(c.execution_restrictions).toEqual(data.results[i].execution_restrictions);
+      expect(c.params ?? c.input_schema).toEqual(data.results[i].params ?? data.results[i].input_schema);
+      expect(c.compact_experiment).toMatchObject({ executable: false, next_action: 'inspect' });
+      expect(c.compact_experiment.unknown).toEqual(expect.arrayContaining(['object_scope', 'granularity']));
+      if (c.compact_experiment.detail === 'summary') {
+        expect(c.compact_experiment.omitted_fields.length).toBeGreaterThan(0);
+        for (const key of c.compact_experiment.omitted_fields) expect(c).not.toHaveProperty(key);
+        expect(c.description).toBe(data.results[i].description);
+      } else {
+        const { compact_experiment: _metadata, ...fullCard } = c;
+        expect(fullCard).toEqual(data.results[i]);
+      }
+    });
+    expect(() => compactDiscover(data, 1000)).toThrow('budget_too_small_for_safe_summaries');
+    const largeEvidence = {
+      ...data,
+      results: data.results.map((r) => ({ ...r, verification: { text: '证据'.repeat(10000) } })),
+    };
+    expect(() => compactDiscover(largeEvidence, 40_000)).toThrow('budget_too_small_for_safe_summaries');
+  });
+
+  it('retains unfamiliar nested descriptor fields, including possible restrictions', () => {
+    const data = {
+      results: [
+        {
+          tool_id: 'a',
+          capabilities: [{ id: 'x', license: 'restricted' }],
+          categories: [{ description: 'long '.repeat(3000) }],
+        },
+      ],
+    };
+    const result = compactDiscover(data, 10_000);
+    expect(result.structuredContent.results[0].compact_experiment.detail).toBe('summary');
+    expect(result.structuredContent.results[0].capabilities).toEqual(data.results[0].capabilities);
   });
 
   it('refuses missing or duplicate identities and metadata collisions', () => {
