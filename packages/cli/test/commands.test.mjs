@@ -793,6 +793,30 @@ test("main accepts separate idempotency-key values for Call and reconciliation",
   });
 });
 
+test("explicit ordinary Call sends once without an extra Probe", async () => {
+  const previousExitCode = process.exitCode;
+  try {
+    process.exitCode = undefined;
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          assert.ok(request.url.pathname.endsWith("/tools/execute"));
+          return response({ execution_id: "fixture-execution", success: true });
+        },
+        async (requests) => {
+          const output = await captureOutput(() =>
+            runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+          );
+          assert.equal(jsonFromStdout(output.stdout).success, true);
+          assert.equal(requests.length, 1);
+        },
+      ),
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
 test("zero-quote guarded Call omits local parameter guidance", async () => {
   const previousExitCode = process.exitCode;
   try {

@@ -7,6 +7,18 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("reports explicit insufficient balance before generic budget confirmation", () => {
+  const probe = {
+    exists: true,
+    executable: true,
+    status: 1,
+    schema: { valid: true },
+    execution_restrictions: { callable: false, blocked_actions: ["execute"], next_action: "recharge" },
+    recovery: { next_action: "recharge" },
+  };
+  assert.equal(probeExecutionGuidance(probe).action, "add_credits");
+});
+
 const fixture = JSON.parse(readFileSync(new URL("../../../contracts/tool-access-guidance.v1.json", import.meta.url)));
 const expected = {
   execute: "review_and_call",

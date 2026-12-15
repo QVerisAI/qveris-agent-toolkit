@@ -17,6 +17,29 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ajv = new Ajv2020.default({ strict: false, strictNumbers: true });
 
+test.each([true, false])('ordinary Call with host confirmation %s does not force Probe', async (approved) => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ success: true, execution_id: 'fixture-execution' }), { status: 200 }),
+    );
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const confirm = vi.fn().mockResolvedValue(approved);
+  const response = await executeQverisMcpTool(
+    client,
+    'fixture',
+    'call',
+    { tool_id: 'fixture.tool', search_id: 'fixture-search', params_to_tool: {} },
+    () => {},
+    confirm,
+  );
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(approved ? 1 : 0);
+  if (approved) expect(String(fetch.mock.calls[0][0])).toContain('/tools/execute');
+  expect(Boolean(response.isError)).toBe(!approved);
+});
+
 test.each([
   { label: 'trusted response', extra: {}, hint: true, action: 'reconcile_settlement' },
   {

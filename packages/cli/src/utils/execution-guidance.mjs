@@ -135,6 +135,12 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
+  if (actions.includes("recharge"))
+    return guidance(
+      "add_credits",
+      "insufficient_credits",
+      "The current preflight requires additional credits before Call.",
+    );
   if (actions.includes("switch_provider"))
     return guidance(
       "select_allowed_provider",

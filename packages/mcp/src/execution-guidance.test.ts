@@ -5,6 +5,17 @@ import type { QverisClient } from './api/client.js';
 import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
 import type { ProbeResponse } from './types.js';
 
+it('reports an explicit insufficient-balance recovery before generic budget confirmation', () => {
+  const probe = {
+    exists: true,
+    executable: true,
+    status: 1,
+    schema: { valid: true },
+    execution_restrictions: { callable: false, blocked_actions: ['execute'], next_action: 'recharge' },
+    recovery: { next_action: 'recharge' },
+  } as unknown as Parameters<typeof probeGuidance>[0];
+  expect(probeGuidance(probe, false).action).toBe('add_credits');
+});
 it.each([
   { authentication: 'required' },
   { eligibility: 'required' },

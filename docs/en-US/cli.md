@@ -209,6 +209,8 @@ Execute a capability with parameters. Returns structured result data, execution 
 
 For a confirmed local empty path parameter, the response can include `parameter_guidance` to check current parameters without copying example values. Continue to follow `next_action` for settlement; this guidance does not establish the final charge or authorize another Call.
 
+When a context Call performs a preflight, explicit credit, budget and execution restrictions remain in force. A balance check alone does not establish spending authorization.
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```

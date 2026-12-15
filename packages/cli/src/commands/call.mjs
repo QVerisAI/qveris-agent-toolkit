@@ -609,6 +609,46 @@ async function resolveCurrentContextTool({
     }
     steps.push("probe");
   }
+  if (probe) {
+    const restrictions = probe.execution_restrictions;
+    const actions = [restrictions?.next_action, probe.recovery?.next_action];
+    const advice = probeExecutionGuidance(probe);
+    if (
+      [
+        "select_allowed_provider",
+        "request_qveris_execute_scope",
+        "sign_in_to_provider",
+        "change_delegation_or_select_provider",
+      ].includes(advice.action) ||
+      actions.includes("authorize") ||
+      restrictions?.authentication === "required" ||
+      restrictions?.eligibility === "required" ||
+      restrictions?.license === "required"
+    ) {
+      throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current preflight does not permit execution", {
+        action: advice.action === "review_and_call" ? "review_preflight" : advice.action,
+      });
+    }
+    if (actions.includes("recharge")) {
+      throw contextError("CREDITS_INSUFFICIENT", "Current preflight requires additional credits", {
+        action: "add_credits",
+      });
+    }
+    if (actions.includes("confirm_budget")) {
+      throw contextError("CONTEXT_QUOTE_REQUIRED", "Current preflight requires budget authorization before Call", {
+        action: "confirm_budget",
+      });
+    }
+    if (
+      restrictions?.callable === false ||
+      restrictions?.blocked_actions?.includes?.("execute") ||
+      (Array.isArray(restrictions?.allowed_actions) && !restrictions.allowed_actions.includes("execute"))
+    ) {
+      throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current preflight does not permit execution", {
+        action: advice.action === "review_and_call" ? "review_preflight" : advice.action,
+      });
+    }
+  }
   if (!schemaAnalysis.complete && probe?.schema?.valid !== true) {
     const violations = Array.isArray(probe?.schema?.violations) ? probe.schema.violations : [];
     throw contextError("CONTEXT_PROBE_FAILED", "Current probe did not validate the supplied parameters", {
