@@ -365,6 +365,7 @@ export async function executeQverisMcpTool(
     warn(`[qveris] Deprecated: "${rawName}" -> use "${name}" instead\n`);
   }
   const mcpObservability = buildMcpObservability(rawName, name, args, defaultSessionId);
+  let executeRequestError: unknown;
 
   try {
     if (name === 'discover') {
@@ -500,7 +501,9 @@ export async function executeQverisMcpTool(
         };
       }
 
-      const result = await executeExecuteTool(client, input, defaultSessionId);
+      const result = await executeExecuteTool(client, input, defaultSessionId, (error) => {
+        executeRequestError = error;
+      });
       const executionId =
         typeof result.execution_id === 'string' && result.execution_id.trim() ? result.execution_id : null;
       const needsSettlementReview = result.settlement_review != null;
@@ -654,6 +657,46 @@ export async function executeQverisMcpTool(
     }
     // Handle API errors.
     if (isApiError(error)) {
+      const details = isRecord(error.details) ? error.details : undefined;
+      if (
+        name === 'call' &&
+        isRecord(args) &&
+        args.require_zero_quote === true &&
+        executeRequestError === error &&
+        error.status === 409 &&
+        details &&
+        details.success === false &&
+        details.error_code === 'zero_quote_required' &&
+        details.reason_code === 'admission.zero_quote_required' &&
+        details.dispatch === false &&
+        details.outcome_certainty === 'not_executed' &&
+        details.retryable === false &&
+        details.next_action === 'review_quote' &&
+        typeof details.execution_id === 'string' &&
+        details.execution_id.trim().length > 0 &&
+        details.settlement_review == null &&
+        details.recovery == null &&
+        error.recovery == null &&
+        (error.next_action == null || error.next_action.action === 'review_quote') &&
+        details.execution_status == null &&
+        details.settlement_status == null &&
+        (details.result == null ||
+          (isRecord(details.result) &&
+            Object.keys(details.result).every((key) => key === 'data') &&
+            isRecord(details.result.data) &&
+            Object.keys(details.result.data).length === 0))
+      ) {
+        const result = {
+          status: 409,
+          error_code: 'zero_quote_required',
+          dispatch: false,
+          outcome_certainty: 'not_executed',
+          retryable: false,
+          execution_id: details.execution_id,
+          next_action: requiredAction('review_quote'),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
       const result = {
         error: error.message,
         status: error.status,

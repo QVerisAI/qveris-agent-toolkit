@@ -12,7 +12,7 @@ import {
   listQverisMcpTools,
   QVERIS_MCP_TOOL_ANNOTATIONS,
 } from './index.js';
-import type { QverisClient } from './api/client.js';
+import { QverisClient } from './api/client.js';
 import { creditsLedgerSchema } from './tools/credits-ledger.js';
 import { lookupExecutionSchema } from './tools/lookup-execution.js';
 import { executeToolSchema } from './tools/execute.js';
@@ -683,6 +683,138 @@ describe('MCP public tool interface', () => {
     expect(data.parameter_guidance).toBeUndefined();
     expect(data.next_action.action).toBe('reconcile_settlement');
     expect(client.executeTool).toHaveBeenCalledOnce();
+  });
+
+  it('uses a guarded execute rejection only when the complete evidence is consistent', async () => {
+    const evidence = {
+      success: false,
+      error_code: 'zero_quote_required',
+      reason_code: 'admission.zero_quote_required',
+      dispatch: false,
+      outcome_certainty: 'not_executed',
+      retryable: false,
+      next_action: 'review_quote',
+      execution_id: 'exec-fixture',
+      result: { data: {} },
+      error_message: 'private upstream text',
+    };
+    const probe = {
+      executable: true,
+      execution_constraints_supported: ['require_zero_quote_v1'],
+      schema: { valid: true },
+      quote: { exact: true, estimate_credits: 0, currency: 'credits' },
+    };
+    const cases = [
+      { label: 'complete', changes: {}, action: 'review_quote' },
+      { label: 'missing reason', changes: { reason_code: undefined }, action: 'lookup_execution' },
+      { label: 'dispatched', changes: { dispatch: true }, action: 'lookup_execution' },
+      { label: 'unknown outcome', changes: { outcome_certainty: 'unknown' }, action: 'lookup_execution' },
+      { label: 'retryable', changes: { retryable: true }, action: 'lookup_execution' },
+      { label: 'missing ID', changes: { execution_id: '' }, action: 'lookup_execution' },
+      { label: 'manual settlement', changes: { settlement_review: {} }, action: 'lookup_execution' },
+      { label: 'recovery', changes: { recovery: {} }, action: 'lookup_execution' },
+      { label: 'result data', changes: { result: { data: { value: 1 } } }, action: 'lookup_execution' },
+      { label: 'execution status', changes: { execution_status: 'completed' }, action: 'lookup_execution' },
+    ];
+    for (const test of cases) {
+      const client = {
+        probeTool: vi.fn().mockResolvedValue(probe),
+        executeTool: vi.fn().mockRejectedValue({
+          status: 409,
+          message: 'private text',
+          idempotency_key: 'fixture-key',
+          details: { ...evidence, ...test.changes },
+        }),
+      } as unknown as QverisClient;
+      const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+        tool_id: 'fixture.tool',
+        search_id: 'fixture',
+        params_to_tool: {},
+        require_zero_quote: true,
+      });
+      expect(payload(result).next_action.action, test.label).toBe(test.action);
+      expect(client.executeTool, test.label).toHaveBeenCalledOnce();
+      if (test.action === 'review_quote') {
+        expect(payload(result)).toMatchObject({ dispatch: false, outcome_certainty: 'not_executed', retryable: false });
+        expect(JSON.stringify(result)).not.toContain('private');
+      }
+    }
+    const client = {
+      probeTool: vi
+        .fn()
+        .mockRejectedValue({ status: 409, message: 'probe error', idempotency_key: 'fixture', details: evidence }),
+      executeTool: vi.fn(),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture',
+      params_to_tool: {},
+      require_zero_quote: true,
+    });
+    expect(payload(result).next_action.action).toBe('lookup_execution');
+    expect(client.executeTool).not.toHaveBeenCalled();
+    const unguarded = {
+      executeTool: vi
+        .fn()
+        .mockRejectedValue({ status: 409, message: 'failure', idempotency_key: 'fixture', details: evidence }),
+    } as unknown as QverisClient;
+    const unguardedResult = await executeQverisMcpTool(unguarded, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture',
+      params_to_tool: {},
+    });
+    expect(payload(unguardedResult).next_action.action).toBe('lookup_execution');
+  });
+
+  it('handles a guarded quote change through the real client without a second execute', async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        requests.push({ url, body });
+        if (url.includes('/tools/probe'))
+          return new Response(
+            JSON.stringify({
+              executable: true,
+              execution_constraints_supported: ['require_zero_quote_v1'],
+              schema: { valid: true },
+              quote: { exact: true, estimate_credits: 0, currency: 'credits' },
+            }),
+            { status: 200 },
+          );
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error_code: 'zero_quote_required',
+            reason_code: 'admission.zero_quote_required',
+            dispatch: false,
+            outcome_certainty: 'not_executed',
+            retryable: false,
+            next_action: 'review_quote',
+            execution_id: 'fixture-id',
+            result: { data: {} },
+          }),
+          { status: 409 },
+        );
+      }),
+    );
+    try {
+      const client = new QverisClient({ apiKey: 'synthetic', baseUrl: 'https://example.invalid/api/v1' });
+      const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+        tool_id: 'fixture.tool',
+        search_id: 'fixture',
+        params_to_tool: {},
+        require_zero_quote: true,
+      });
+      expect(payload(result).next_action.action).toBe('review_quote');
+      expect(requests).toHaveLength(2);
+      expect(requests[1].url).toContain('/tools/execute');
+      expect(requests[1].body.require_zero_quote).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

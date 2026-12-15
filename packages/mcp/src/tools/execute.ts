@@ -153,6 +153,7 @@ export async function executeExecuteTool(
   client: QverisClient,
   input: ExecuteToolInput,
   defaultSessionId: string,
+  onExecuteError?: (error: unknown) => void,
 ): Promise<ExecuteResponse> {
   if ('max_credits' in (input as unknown as Record<string, unknown>)) {
     throw new Error(
@@ -230,7 +231,13 @@ export async function executeExecuteTool(
     ...(input.respond_with !== undefined && { respond_with: input.respond_with }),
     ...(input.require_zero_quote !== undefined && { require_zero_quote: input.require_zero_quote }),
   };
-  const response = await client.executeTool(input.tool_id, request);
+  let response: ExecuteResponse;
+  try {
+    response = await client.executeTool(input.tool_id, request);
+  } catch (error) {
+    onExecuteError?.(error);
+    throw error;
+  }
 
   return normalizeCreditBalanceResponse(response);
 }
