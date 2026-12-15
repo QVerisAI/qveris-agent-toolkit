@@ -715,6 +715,7 @@ describe('MCP public tool interface', () => {
       { label: 'recovery', changes: { recovery: {} }, action: 'lookup_execution' },
       { label: 'result data', changes: { result: { data: { value: 1 } } }, action: 'lookup_execution' },
       { label: 'execution status', changes: { execution_status: 'completed' }, action: 'lookup_execution' },
+      { label: 'unexpected charge evidence', changes: { charged_credits: 1 }, action: 'lookup_execution' },
     ];
     for (const test of cases) {
       const client = {

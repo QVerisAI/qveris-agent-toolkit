@@ -680,6 +680,20 @@ export async function executeQverisMcpTool(
         (error.next_action == null || error.next_action.action === 'review_quote') &&
         details.execution_status == null &&
         details.settlement_status == null &&
+        Object.keys(details).every((key) =>
+          [
+            'success',
+            'error_code',
+            'reason_code',
+            'dispatch',
+            'outcome_certainty',
+            'retryable',
+            'next_action',
+            'execution_id',
+            'result',
+            'error_message',
+          ].includes(key),
+        ) &&
         (details.result == null ||
           (isRecord(details.result) &&
             Object.keys(details.result).every((key) => key === 'data') &&
