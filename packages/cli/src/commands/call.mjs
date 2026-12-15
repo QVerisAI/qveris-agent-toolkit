@@ -792,16 +792,29 @@ async function executeCall({
     spinner.stop();
 
     const recovery = returnedCallRecovery(result);
+    const parameterGuidance =
+      flags.requireZeroQuote !== true &&
+      result?.success === false &&
+      result?.error_code === "QVERIS_LOCAL_EMPTY_PATH_PARAMETER" &&
+      typeof result.execution_id === "string" &&
+      result.execution_id.trim().length > 0 &&
+      result.settlement_review == null &&
+      result.next_action == null &&
+      result.recovery == null
+        ? "Check the current request parameters against the current contract; do not copy example values."
+        : undefined;
     if (flags.json) {
       outputJson({
         ...result,
         ...(contextMeta && { context_handoff: contextMeta }),
         ...(recovery && { recovery }),
+        ...(parameterGuidance && { parameter_guidance: parameterGuidance }),
         next_action: recovery?.next_action ?? buildNextAction("none"),
       });
     } else {
       console.log(formatCallResult(result));
       if (recovery) console.error(`  Action: ${recovery.action}`);
+      if (parameterGuidance) console.error(`  Guidance: ${parameterGuidance}`);
       if (result?.idempotency_key) {
         console.error(`  Recovery key: ${result.idempotency_key}`);
         console.error(`  Run: qveris execution lookup ${result.idempotency_key}`);

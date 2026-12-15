@@ -207,6 +207,8 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 Execute a capability with parameters. Returns structured result data, execution time, pre-settlement billing, and remaining credits. Final charge status is available through `qveris usage` and `qveris ledger`.
 
+For a confirmed local empty path parameter, the response can include `parameter_guidance` to check current parameters without copying example values. Continue to follow `next_action` for settlement; this guidance does not establish the final charge or authorize another Call.
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```

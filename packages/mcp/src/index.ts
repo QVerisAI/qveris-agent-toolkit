@@ -43,7 +43,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { v4 as uuidv4 } from 'uuid';
 
-import { createClientFromEnv, QverisClient } from './api/client.js';
+import { createClientFromEnv, hasLocallyAddedCallRecovery, QverisClient } from './api/client.js';
 import { searchToolsSchema, executeSearchTools, type SearchToolsInput } from './tools/search.js';
 import {
   executeToolSchema,
@@ -492,6 +492,16 @@ export async function executeQverisMcpTool(
         typeof result.execution_id === 'string' && result.execution_id.trim() ? result.execution_id : null;
       const needsSettlementReview = result.settlement_review != null;
       const validSuccess = result.success === true && executionId && !needsSettlementReview;
+      const parameterGuidance =
+        input.require_zero_quote !== true &&
+        result.success === false &&
+        result.error_code === 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER' &&
+        typeof executionId === 'string' &&
+        !needsSettlementReview &&
+        (result.next_action == null || hasLocallyAddedCallRecovery(result)) &&
+        (!('recovery' in result) || result.recovery == null)
+          ? 'Check the current request parameters against the current contract; do not copy example values.'
+          : undefined;
       const action = needsSettlementReview
         ? 'manual_settlement_review'
         : validSuccess
@@ -501,6 +511,7 @@ export async function executeQverisMcpTool(
             : 'review_settlement';
       const resultWithAction = {
         ...result,
+        ...(parameterGuidance && { parameter_guidance: parameterGuidance }),
         next_action: {
           action,
           automatic: false,

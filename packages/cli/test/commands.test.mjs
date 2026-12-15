@@ -793,6 +793,156 @@ test("main accepts separate idempotency-key values for Call and reconciliation",
   });
 });
 
+test("zero-quote guarded Call omits local parameter guidance", async () => {
+  const previousExitCode = process.exitCode;
+  try {
+    process.exitCode = undefined;
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) =>
+          request.url.pathname.endsWith("/tools/probe")
+            ? response({
+                executable: true,
+                execution_constraints_supported: ["require_zero_quote_v1"],
+                schema: { valid: true },
+                quote: { exact: true, estimate_credits: 0, currency: "credits" },
+              })
+            : response({
+                success: false,
+                execution_id: "fixture-execution",
+                error_code: "QVERIS_LOCAL_EMPTY_PATH_PARAMETER",
+              }),
+        async (requests) => {
+          const output = await captureOutput(() =>
+            runCall("tool-fixture", {
+              apiKey: "<fixture-key>",
+              discoveryId: "search-1",
+              params: "{}",
+              requireZeroQuote: true,
+              json: true,
+            }),
+          );
+          const data = jsonFromStdout(output.stdout);
+          assert.equal(data.parameter_guidance, undefined);
+          assert.equal(data.next_action.action, "reconcile_settlement");
+          assert.equal(requests.filter((request) => request.url.pathname.endsWith("/tools/execute")).length, 1);
+        },
+      ),
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
+test("local parameter guidance is visible in human output", async () => {
+  const previousExitCode = process.exitCode;
+  try {
+    process.exitCode = undefined;
+    await withTempConfig(() =>
+      withMockFetch(
+        () =>
+          response({
+            success: false,
+            execution_id: "fixture-execution",
+            error_code: "QVERIS_LOCAL_EMPTY_PATH_PARAMETER",
+          }),
+        async (requests) => {
+          const output = await captureOutput(() =>
+            runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}" }),
+          );
+          assert.match(output.stderr, /parameters.*example/i);
+          assert.match(output.stderr, /reconcile_settlement/);
+          assert.equal(requests.filter((request) => request.method === "POST").length, 1);
+        },
+      ),
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
+test("local parameter guidance is additive and limited to the trusted contract", async () => {
+  const previousExitCode = process.exitCode;
+  const cases = [
+    [{}, true, "reconcile_settlement"],
+    [{ success: true }, false, "none"],
+    [{ execution_id: "  " }, false, "lookup_execution"],
+    [{ error_code: null, result: { error_code: "QVERIS_LOCAL_EMPTY_PATH_PARAMETER" } }, false, "reconcile_settlement"],
+    [{ settlement_review: { reason_code: "review_required" } }, false, "manual_settlement_review"],
+    [{ next_action: { action: "request_permission" } }, false, "reconcile_settlement"],
+    [{ recovery: { action: "lookup_execution" } }, false, "reconcile_settlement"],
+  ];
+  try {
+    for (const [extra, hint, action] of cases) {
+      process.exitCode = undefined;
+      await withTempConfig(async () => {
+        await withMockFetch(
+          () =>
+            response({
+              success: false,
+              execution_id: "00000000-0000-4000-8000-000000000052",
+              error_code: "QVERIS_LOCAL_EMPTY_PATH_PARAMETER",
+              ...extra,
+            }),
+          async (requests) => {
+            const output = await captureOutput(() =>
+              runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+            );
+            const data = jsonFromStdout(output.stdout);
+            assert.equal(data.next_action.action, action);
+            assert.equal(data.next_action.automatic, false);
+            assert.equal(Boolean(data.parameter_guidance), hint);
+            if (hint) assert.match(data.parameter_guidance, /parameters.*example/i);
+            assert.equal(requests.filter((request) => request.method === "POST").length, 1);
+          },
+        );
+      });
+    }
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
+test("untrusted parameter errors retain settlement recovery without replay", async () => {
+  const previousExitCode = process.exitCode;
+  const cases = [
+    [
+      { result: { error_type: "invalid_params", error_details: { provider_dispatched: false } }, cost: 0 },
+      "reconcile_settlement",
+    ],
+    [{ error_message: "invalid parameters" }, "reconcile_settlement"],
+    [{ error_code: "invalid_params" }, "reconcile_settlement"],
+    [{ execution_id: null, result: { error_type: "invalid_params" } }, "lookup_execution"],
+    [
+      { result: { error_type: "invalid_params" }, settlement_review: { reason_code: "review_required" } },
+      "manual_settlement_review",
+    ],
+  ];
+  try {
+    for (const [extra, expected] of cases) {
+      process.exitCode = undefined;
+      await withTempConfig(async () => {
+        await withMockFetch(
+          () => response({ success: false, execution_id: "fixture-execution", ...extra }),
+          async (requests) => {
+            const output = await captureOutput(() =>
+              runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+            );
+            const data = jsonFromStdout(output.stdout);
+            assert.equal(data.next_action.action, expected);
+            assert.equal(data.next_action.automatic, false);
+            assert.equal(data.recovery.retryable, false);
+            assert.equal(requests.filter((request) => request.method === "POST").length, 1);
+            assert.ok(requests.every((request) => request.method === "POST" || request.method === "GET"));
+          },
+        );
+      });
+    }
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
 test("successful execution with a settlement review requires manual action without replay", async () => {
   const previousExitCode = process.exitCode;
   const review = {
