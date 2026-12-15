@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -802,7 +803,7 @@ describe('MCP public tool interface', () => {
       }),
     );
     try {
-      const client = new QverisClient({ apiKey: 'synthetic', baseUrl: 'https://example.invalid/api/v1' });
+      const client = new QverisClient({ apiKey: randomUUID(), baseUrl: 'https://example.invalid/api/v1' });
       const result = await executeQverisMcpTool(client, 'fixture', 'call', {
         tool_id: 'fixture.tool',
         search_id: 'fixture',
