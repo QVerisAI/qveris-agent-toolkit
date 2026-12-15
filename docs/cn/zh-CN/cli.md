@@ -209,6 +209,8 @@ qveris probe <tool_id|index> --params '{"city":"北京"}' --checks schema,quote
 
 执行一个能力。返回结构化结果、执行时间、预结算账单和剩余 credits。最终是否扣费请通过 `qveris usage` 或 `qveris ledger` 查询。
 
+对于已确认的本地路径参数为空，响应可能包含 `parameter_guidance`，提示核对当前参数且不要照搬示例值。结算仍须遵循 `next_action`；该提示不能确定最终扣费，也不授权再次调用。
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```
