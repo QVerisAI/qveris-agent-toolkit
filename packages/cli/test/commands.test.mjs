@@ -300,6 +300,41 @@ test("Probe wire with a schema-valid estimate does not recommend Call", async ()
   );
 });
 
+test("explicit zero guard rejects a Probe that omits support advertisement", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            executable: true,
+            schema: { valid: true },
+            quote: { currency: "credits", exact: true, estimate_credits: 0 },
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            discoveryId: "search-1",
+            params: "{}",
+            requireZeroQuote: true,
+            json: true,
+          }),
+          /exact zero-credit quote/,
+        );
+        assert.deepEqual(
+          requests.map((r) => r.url.pathname.split("/").at(-1)),
+          ["probe"],
+        );
+      },
+    ),
+  );
+});
+
 test("zero-quote CLI Call probes exact zero and fails closed before execute otherwise", async () => {
   await withTempConfig(async () => {
     const requests = [];

@@ -365,6 +365,42 @@ test("init does not erase explicit discovery restrictions or execute unknown pri
   }
 });
 
+test("init sends the server zero guard and never retries a rejected Call", async () => {
+  for (const status of [200, 409, 422]) {
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          if (request.url.pathname.endsWith("/search") || request.url.pathname.endsWith("/tools/by-ids"))
+            return response({
+              search_id: "search-1",
+              results: [{ tool_id: "fixture.tool", params: [], expected_cost: 0 }],
+            });
+          if (request.url.pathname.endsWith("/tools/execute")) {
+            assert.equal(request.body.require_zero_quote, true);
+            return status === 200
+              ? response({ success: true, execution_id: "fixture" })
+              : new Response(JSON.stringify({ detail: status === 409 ? "zero_quote_required" : "unsupported field" }), {
+                  status,
+                  headers: { "Content-Type": "application/json" },
+                });
+          }
+          throw new Error(`unexpected path ${request.url.pathname}`);
+        },
+        async (requests) => {
+          const run = () =>
+            runInit(null, { apiKey: "<fixture-key>", baseUrl: "https://unit.test/api/v1", params: "{}", json: true });
+          if (status === 200) await captureStdout(run);
+          else await assert.rejects(run);
+          assert.deepEqual(
+            requests.map((r) => r.url.pathname.split("/").at(-1)),
+            ["search", "by-ids", "execute"],
+          );
+        },
+      ),
+    );
+  }
+});
+
 test("init rejects a hard budget before any request", async () => {
   await withTempConfig(() =>
     withMockFetch(

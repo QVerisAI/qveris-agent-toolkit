@@ -319,6 +319,47 @@ for (const [action, expected] of [
   });
 }
 
+test("automatic free context sends server guard once and never downgrades on rejection", async () => {
+  for (const status of [200, 409, 422]) {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search"))
+          return response({
+            search_id: "fresh-search",
+            results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: 0 }],
+          });
+        if (request.url.pathname.endsWith("/tools/execute")) {
+          assert.equal(request.body.require_zero_quote, true);
+          return status === 200
+            ? response({ execution_id: "fixture", success: true, cost: 0 })
+            : response({ detail: status === 409 ? "zero_quote_required" : "unsupported field" }, status);
+        }
+        throw new Error(`unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        const run = () =>
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          });
+        if (status === 200) {
+          const output = await captureOutput(run);
+          assert.equal(JSON.parse(output).success, true);
+        } else {
+          await assert.rejects(run);
+        }
+        assert.deepEqual(
+          requests.map((r) => r.url.pathname.split("/").at(-1)),
+          ["search", "execute"],
+        );
+      },
+    );
+  }
+});
+
 test("context call tolerates absent execution-safety metadata and remains single-submit", async () => {
   await withMockFetch(
     (request) => {

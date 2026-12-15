@@ -244,6 +244,7 @@ export async function runInit(queryArg, flags) {
     discoveryId,
     parameters,
     maxResponseSize,
+    requireZeroQuote: true,
     timeoutMs,
   });
 

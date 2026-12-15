@@ -918,6 +918,7 @@ async function executeCall({
     }
   }
   const spinner = flags.json ? { stop() {} } : createSpinner("Calling tool...");
+  const enforceZeroQuote = flags.requireZeroQuote === true || contextMeta != null || publicUpgrade;
 
   let executeStarted = false;
   try {
@@ -957,7 +958,7 @@ async function executeCall({
         );
       }
       if (
-        flags.requireZeroQuote &&
+        (flags.requireZeroQuote || publicUpgrade) &&
         (!Array.isArray(quote.execution_constraints_supported) ||
           !quote.execution_constraints_supported.every((value) => typeof value === "string") ||
           !quote.execution_constraints_supported.includes("require_zero_quote_v1") ||
@@ -981,7 +982,7 @@ async function executeCall({
       maxResponseSize: maxSize,
       respondWith: flags.respondWith,
       model: flags.model,
-      requireZeroQuote: flags.requireZeroQuote === true,
+      requireZeroQuote: enforceZeroQuote,
       idempotencyKey: flags.idempotencyKey,
       timeoutMs,
     });
@@ -990,7 +991,7 @@ async function executeCall({
 
     const recovery = returnedCallRecovery(result);
     const parameterGuidance =
-      flags.requireZeroQuote !== true &&
+      !enforceZeroQuote &&
       result?.success === false &&
       result?.error_code === "QVERIS_LOCAL_EMPTY_PATH_PARAMETER" &&
       typeof result.execution_id === "string" &&

@@ -28,6 +28,7 @@ function tool(overrides = {}) {
     service_id: 'service.market-data.v1',
     provider_id: 'primary',
     params: [{ name: 'symbol', type: 'string', required: true }],
+    expected_cost: 0,
     ...overrides,
   };
 }
@@ -77,6 +78,7 @@ function handlerFor(testCase) {
     if (path.endsWith('/tools/by-ids')) return jsonResponse({ results: [tool({ expected_cost: 0 })] });
     if (path.endsWith('/tools/probe')) return jsonResponse({ schema: { valid: true } });
     if (path.endsWith('/tools/execute')) {
+      if (request.body?.require_zero_quote !== true) throw new Error('Fixture execution requires the zero-quote guard');
       if (scenario === 'balance') return jsonResponse({ message: 'balance too low' }, 402);
       if (scenario === 'upstream') return jsonResponse({ execution_id: 'exec-upstream', success: false });
       if (scenario === 'settlement') {
