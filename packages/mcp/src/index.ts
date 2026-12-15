@@ -627,30 +627,24 @@ export async function executeQverisMcpTool(
     }
     // Handle API errors.
     if (isApiError(error)) {
+      const result = {
+        error: error.message,
+        status: error.status,
+        ...(error.details !== undefined && { details: error.details }),
+        ...(error.cause && { cause: error.cause }),
+        ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
+        ...(error.recovery !== undefined && { recovery: error.recovery }),
+        next_action:
+          name === 'call' && error.idempotency_key
+            ? requiredAction('lookup_execution')
+            : name === 'call'
+              ? recoveryFor(error.status, name, error.details)
+              : (error.next_action ?? recoveryFor(error.status, name, error.details)),
+        observability: compactObject({ ...mcpObservability, api: error.observability }),
+      };
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              error: error.message,
-              status: error.status,
-              ...(error.details !== undefined && { details: error.details }),
-              ...(error.cause && { cause: error.cause }),
-              ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
-              ...(error.recovery !== undefined && { recovery: error.recovery }),
-              next_action:
-                name === 'call' && error.idempotency_key
-                  ? requiredAction('lookup_execution')
-                  : name === 'call'
-                    ? recoveryFor(error.status, name, error.details)
-                    : (error.next_action ?? recoveryFor(error.status, name, error.details)),
-              observability: compactObject({
-                ...mcpObservability,
-                api: error.observability,
-              }),
-            }),
-          },
-        ],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        structuredContent: result,
         isError: true,
       };
     }

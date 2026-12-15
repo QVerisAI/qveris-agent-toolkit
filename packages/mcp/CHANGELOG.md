@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Return API errors consistently in text and structured MCP result channels.
+
 ## [0.15.1] - 2026-11-12
 
 ### Fixed
