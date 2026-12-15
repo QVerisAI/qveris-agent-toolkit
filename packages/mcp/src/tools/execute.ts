@@ -191,11 +191,19 @@ export async function executeExecuteTool(
       checks: ['schema', 'quote'],
       live_budget: 'none',
     });
-    const advice = probeGuidance(probe, true);
+    const advice = probeGuidance(probe, true, input.tool_id);
+    if (advice.action === 'confirm_budget' && probe.quote?.exact === false) {
+      throw new ExecutePreflightError({
+        ...advice,
+        message: 'Zero-quote Call blocked: an exact zero-credit quote is required; an estimate is not a spending cap.',
+      });
+    }
     if (advice.action !== 'review_and_call') throw new ExecutePreflightError(advice);
     if (
       probe.executable !== true ||
-      !probe.execution_constraints_supported?.includes('require_zero_quote_v1') ||
+      !Array.isArray(probe.execution_constraints_supported) ||
+      !probe.execution_constraints_supported.every((value) => typeof value === 'string') ||
+      !probe.execution_constraints_supported.includes('require_zero_quote_v1') ||
       probe.schema?.valid !== true ||
       probe.quote?.exact !== true ||
       probe.quote.currency !== 'credits' ||

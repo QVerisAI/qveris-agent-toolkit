@@ -743,6 +743,8 @@ export interface ProbeRecoveryAdvice {
 }
 
 export interface ProbeResponse {
+  /** Optional identity echoed by the service; absent in some supported responses. */
+  tool_id?: string;
   verification_status: VerificationStatus;
   verification: CatalogVerification;
   execution_restrictions: ExecutionRestrictions;

@@ -433,6 +433,8 @@ If Probe identifies an invalid or conflicting source contract, Inspect the capab
 
 ### 4. `call`
 
+The zero-quote guard rejects malformed constraint or restriction fields and an explicitly inconsistent Probe tool identity. Responses without an echoed identity remain supported; an estimated quote is not an exact price or spending cap.
+
 Use this tool to call a discovered QVeris capability.
 
 The call response may include compact pre-settlement `billing`. Final charge status should be checked with `usage_history` or `credits_ledger`.

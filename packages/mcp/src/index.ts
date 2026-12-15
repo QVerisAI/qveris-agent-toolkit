@@ -580,7 +580,10 @@ export async function executeQverisMcpTool(
         };
       }
       const wire = await executeProbeTool(client, input);
-      const result = { ...wire, execution_guidance: probeGuidance(wire, input.checks?.includes('quote') === true) };
+      const result = {
+        ...wire,
+        execution_guidance: probeGuidance(wire, input.checks?.includes('quote') === true, input.tool_id),
+      };
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
         structuredContent: result as unknown as Record<string, unknown>,

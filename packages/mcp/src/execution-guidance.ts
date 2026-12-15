@@ -77,8 +77,11 @@ export function withCatalogGuidance<
   return { ...result, ...(results && { results }), ...(publicContext && { execution_guidance: publicGuidance() }) };
 }
 
-export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
-  const advice = probeGuidanceWithoutResolutionNote(probe, requireQuote);
+export function probeGuidance(probe: ProbeResponse, requireQuote: boolean, requestedToolId?: string) {
+  if (!probe || typeof probe !== 'object' || Array.isArray(probe)) {
+    return guidance('stop_and_review_preflight', 'invalid_probe_response', 'Current preflight response is malformed.');
+  }
+  const advice = probeGuidanceWithoutResolutionNote(probe, requireQuote, requestedToolId);
   const schema = probe.schema;
   const names = schema?.unverified_parameters;
   if (
@@ -96,7 +99,7 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean) {
   return advice;
 }
 
-function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: boolean) {
+function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: boolean, requestedToolId?: string) {
   const r = probe.execution_restrictions;
   const reason = probe.reason;
   if (
@@ -136,6 +139,24 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
       reason,
       'The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.',
     );
+  if (
+    (probe.tool_id != null &&
+      (typeof probe.tool_id !== 'string' ||
+        !probe.tool_id.trim() ||
+        (requestedToolId !== undefined && probe.tool_id !== requestedToolId))) ||
+    (r != null && (typeof r !== 'object' || Array.isArray(r))) ||
+    (r?.allowed_actions != null &&
+      (!Array.isArray(r.allowed_actions) || r.allowed_actions.some((action) => typeof action !== 'string'))) ||
+    (r?.blocked_actions != null &&
+      (!Array.isArray(r.blocked_actions) || r.blocked_actions.some((action) => typeof action !== 'string'))) ||
+    (probe.schema?.violations != null && !Array.isArray(probe.schema.violations))
+  ) {
+    return guidance(
+      'stop_and_review_preflight',
+      'conflicting_or_malformed_probe',
+      'Current preflight identity or restriction evidence is inconsistent. Do not Call until it is resolved.',
+    );
+  }
   const contractErrors = new Set([
     'dictionary_contract_conflict',
     'dictionary_contract_invalid',
@@ -180,7 +201,11 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
     Number.isFinite(quote.estimate_credits) &&
     quote.estimate_credits >= 0 &&
     typeof quote.exact === 'boolean';
-  if ((requireQuote && !usableQuote) || actions.includes('confirm_budget'))
+  if (
+    (requireQuote && !usableQuote) ||
+    (quote != null && (!usableQuote || quote.exact === false)) ||
+    actions.includes('confirm_budget')
+  )
     return guidance(
       'confirm_budget',
       'quote_or_budget_confirmation_required',
