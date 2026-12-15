@@ -564,6 +564,50 @@ test("Inspect cannot erase a Discover regional prohibition", async () => {
   );
 });
 
+test("context rejects a mismatched or malformed Probe before execution", async () => {
+  for (const patch of [
+    { tool_id: "other.tool" },
+    { execution_restrictions: { callable: true, next_action: "execute", allowed_actions: "inspect" } },
+    { execution_constraints_supported: "require_zero_quote_v10" },
+  ]) {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search"))
+          return response({
+            search_id: "fresh-search",
+            results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: "variable" }],
+          });
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            tool_id: "provider.company.lookup.v1",
+            exists: true,
+            status: 1,
+            executable: true,
+            quote: { currency: "credits", exact: true, estimate_credits: 0 },
+            ...patch,
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`Unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          }),
+          (error) => error instanceof CliError && error.code === "CONTEXT_EXECUTION_BLOCKED",
+        );
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/probe")).length, 1);
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      },
+    );
+  }
+});
+
 test("Inspect cannot turn an uncertain Discover price into an authorized free Call", async () => {
   await withMockFetch(
     (request) => {

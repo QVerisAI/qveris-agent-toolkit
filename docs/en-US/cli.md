@@ -203,6 +203,8 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 An estimated or malformed quote does not establish an execution budget, even when schema validation succeeds. Review cost and authorization before Call; use a server-enforced budget when a hard limit is required.
 
+An explicitly inconsistent Probe tool identity or malformed restriction or constraint fields stop guarded execution. Probe responses that omit a tool identity remain supported.
+
 ---
 
 ### `qveris call`

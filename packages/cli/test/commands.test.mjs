@@ -214,6 +214,60 @@ test("call dry-run validates resolved tool, params, and max size without network
   });
 });
 
+test("Probe and guarded Call reject malformed or mismatched evidence", async () => {
+  const good = {
+    tool_id: "fixture.tool",
+    exists: true,
+    status: 1,
+    executable: true,
+    schema: { valid: true },
+    quote: { currency: "credits", estimate_credits: 0, exact: true },
+    execution_constraints_supported: ["require_zero_quote_v1"],
+    execution_restrictions: { callable: true, next_action: "execute" },
+  };
+  for (const patch of [
+    { tool_id: "other.tool" },
+    { execution_constraints_supported: "require_zero_quote_v10" },
+    { execution_restrictions: { callable: true, next_action: "execute", allowed_actions: "inspect" } },
+    { schema: { valid: true, violations: { type: "invalid" } } },
+  ]) {
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          if (request.url.pathname.endsWith("/tools/probe")) return response({ ...good, ...patch });
+          if (request.url.pathname.endsWith("/tools/execute"))
+            return response({ success: true, execution_id: "fixture" });
+          throw new Error(`unexpected path ${request.url.pathname}`);
+        },
+        async (requests) => {
+          const probe = await captureOutput(() =>
+            runProbe("fixture.tool", {
+              apiKey: "<fixture-key>",
+              baseUrl: "https://unit.test/api/v1",
+              params: "{}",
+              checks: "schema,quote",
+              json: true,
+            }),
+          );
+          assert.equal(jsonFromStdout(probe.stdout).execution_guidance.action, "stop_and_review_preflight");
+          await assert.rejects(
+            runCall("fixture.tool", {
+              apiKey: "<fixture-key>",
+              baseUrl: "https://unit.test/api/v1",
+              discoveryId: "search-1",
+              params: "{}",
+              requireZeroQuote: true,
+              json: true,
+            }),
+          );
+          assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+          assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/probe")).length, 2);
+        },
+      ),
+    );
+  }
+});
+
 test("Probe wire with a schema-valid estimate does not recommend Call", async () => {
   await withTempConfig(() =>
     withMockFetch(

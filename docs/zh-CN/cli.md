@@ -203,6 +203,8 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 即使 schema 校验通过，估算或格式错误的报价也不能确定执行预算。Call 前须核对费用和授权；需要硬上限时使用服务端强制执行的预算。
 
+Probe 明确回显不一致的工具身份，或限制、约束字段格式错误时，受守卫调用会停止。未回显工具身份的 Probe 响应仍受支持。
+
 ---
 
 ### `qveris call`

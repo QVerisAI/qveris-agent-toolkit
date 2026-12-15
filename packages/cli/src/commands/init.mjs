@@ -12,7 +12,7 @@ import { bold, cyan, dim, green, red, yellow } from "../output/colors.mjs";
 import { outputJson } from "../output/json.mjs";
 import { readSessionForContext, writeSession } from "../session/session.mjs";
 import { resolveParams } from "../utils/params.mjs";
-import { catalogExecutionProhibited } from "../utils/execution-guidance.mjs";
+import { catalogExecutionProhibited, hasInvalidExecutionEvidence } from "../utils/execution-guidance.mjs";
 import { classifyPricing } from "../utils/pricing-policy.mjs";
 import { isPublicDiscoveryContext } from "../client/public-discovery.mjs";
 
@@ -208,6 +208,7 @@ export async function runInit(queryArg, flags) {
   for (const tool of evidence) {
     const r = tool.execution_restrictions;
     if (
+      hasInvalidExecutionEvidence(tool, selected.tool_id) ||
       catalogExecutionProhibited(tool) ||
       (tool.permission_required === true && tool.permission_granted !== true) ||
       tool.region_allowed === false ||

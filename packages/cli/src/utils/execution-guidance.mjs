@@ -82,8 +82,28 @@ export function catalogExecutionGuidance(tool) {
   return null;
 }
 
-export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
-  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote });
+export function hasInvalidExecutionEvidence(evidence, requestedToolId) {
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return true;
+  const r = evidence.execution_restrictions;
+  return (
+    (evidence.tool_id != null &&
+      (typeof evidence.tool_id !== "string" ||
+        !evidence.tool_id.trim() ||
+        (requestedToolId !== undefined && evidence.tool_id !== requestedToolId))) ||
+    (r != null && (typeof r !== "object" || Array.isArray(r))) ||
+    (r?.allowed_actions != null &&
+      (!Array.isArray(r.allowed_actions) || r.allowed_actions.some((action) => typeof action !== "string"))) ||
+    (r?.blocked_actions != null &&
+      (!Array.isArray(r.blocked_actions) || r.blocked_actions.some((action) => typeof action !== "string"))) ||
+    (evidence.schema?.violations != null && !Array.isArray(evidence.schema.violations)) ||
+    (evidence.execution_constraints_supported != null &&
+      (!Array.isArray(evidence.execution_constraints_supported) ||
+        evidence.execution_constraints_supported.some((value) => typeof value !== "string")))
+  );
+}
+
+export function probeExecutionGuidance(probe, { requireQuote = false, requestedToolId } = {}) {
+  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote, requestedToolId });
   const schema = probe?.schema;
   const names = schema?.unverified_parameters;
   if (
@@ -101,7 +121,7 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
   return advice;
 }
 
-function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false } = {}) {
+function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false, requestedToolId } = {}) {
   const r = probe?.execution_restrictions;
   const reason = probe?.reason;
   const auth = AUTH_ACTIONS.get(reason);
@@ -122,6 +142,12 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
       "retry_probe_once_or_select_provider",
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
+    );
+  if (hasInvalidExecutionEvidence(probe, requestedToolId))
+    return guidance(
+      "stop_and_review_preflight",
+      "conflicting_or_malformed_probe",
+      "Current preflight identity or restriction evidence is inconsistent. Do not Call until it is resolved.",
     );
   if (
     probe?.schema?.valid === false &&

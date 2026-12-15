@@ -25,7 +25,11 @@ import { CliError } from "../errors/handler.mjs";
 import { bold, dim, cyan } from "../output/colors.mjs";
 import { buildContextDiscoveryQuery, resolveInstallContext } from "../utils/install-context.mjs";
 import { analyzeParameterSchema, validateParameters } from "../utils/tool-contract.mjs";
-import { catalogExecutionProhibited, probeExecutionGuidance } from "../utils/execution-guidance.mjs";
+import {
+  catalogExecutionProhibited,
+  hasInvalidExecutionEvidence,
+  probeExecutionGuidance,
+} from "../utils/execution-guidance.mjs";
 import { classifyPricing, validateQuote } from "../utils/pricing-policy.mjs";
 
 // Smart max_response_size defaults:
@@ -694,7 +698,22 @@ async function resolveCurrentContextTool({
   if (probe) {
     const restrictions = probe.execution_restrictions;
     const actions = [restrictions?.next_action, probe.recovery?.next_action];
-    const advice = probeExecutionGuidance(probe);
+    const advice = probeExecutionGuidance(probe, { requestedToolId: selected.tool_id });
+    if (hasInvalidExecutionEvidence(probe, selected.tool_id)) {
+      if (probe.schema?.valid === false && probe.schema.violations != null && !Array.isArray(probe.schema.violations)) {
+        throw contextError("CONTEXT_PROBE_FAILED", "Current preflight returned malformed schema evidence", {
+          action: "review_preflight",
+          missingFields: [],
+        });
+      }
+      throw contextError(
+        "CONTEXT_EXECUTION_BLOCKED",
+        "Current preflight identity or restriction evidence is inconsistent",
+        {
+          action: "review_preflight",
+        },
+      );
+    }
     if (
       [
         "select_allowed_provider",
@@ -928,7 +947,7 @@ async function executeCall({
         liveBudget: "none",
         timeoutMs,
       });
-      const advice = probeExecutionGuidance(quote, { requireQuote: true });
+      const advice = probeExecutionGuidance(quote, { requireQuote: true, requestedToolId: toolId });
       if (advice.action !== "review_and_call" || quote.schema?.valid !== true) {
         const action = advice.action === "review_and_call" ? "correct_parameters" : advice.action;
         throw contextError(
@@ -939,7 +958,9 @@ async function executeCall({
       }
       if (
         flags.requireZeroQuote &&
-        (!quote.execution_constraints_supported?.includes("require_zero_quote_v1") ||
+        (!Array.isArray(quote.execution_constraints_supported) ||
+          !quote.execution_constraints_supported.every((value) => typeof value === "string") ||
+          !quote.execution_constraints_supported.includes("require_zero_quote_v1") ||
           quote.quote?.exact !== true ||
           quote.quote.estimate_credits !== 0)
       ) {
