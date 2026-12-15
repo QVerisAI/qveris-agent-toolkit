@@ -18,6 +18,14 @@ const expected = {
   unknown_quote: "confirm_budget",
 };
 
+test("catalog hints remain intact without creating an Inspect and Probe chain", () => {
+  for (const next_action of ["probe", "confirm_budget", "inspect"]) {
+    const wire = { search_id: "s", results: [{ tool_id: "t", execution_restrictions: { callable: false, next_action } }] };
+    assert.deepEqual(withCatalogExecutionGuidance(wire), wire);
+  }
+  assert.equal(catalogExecutionGuidance({ execution_restrictions: { license: "restricted" } }).action, "select_allowed_provider");
+});
+
 test("both generations of public guidance identify the QVeris boundary and never offer public Call", () => {
   const { feature, context: _context, verification_status, ...restrictions } = fixture.public;
   for (const legacy of [false, true]) {
@@ -46,7 +54,7 @@ for (const row of fixture.probe_cases) {
     const execution_restrictions = { ...row.catalog, callable: row.callable, next_action: row.next_action };
     if (!row.probe) {
       const advice = catalogExecutionGuidance({ execution_restrictions });
-      assert.equal(advice?.action, row.callable ? undefined : "inspect_then_probe_once");
+      assert.equal(advice?.action, undefined);
       return;
     }
     const denied = [

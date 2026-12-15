@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { executeQverisMcpTool } from './index.js';
 import type { QverisClient } from './api/client.js';
+import { withCatalogGuidance } from './execution-guidance.js';
 
 interface ProbeCase {
   name: string;
@@ -27,6 +28,24 @@ const expected: Record<string, string> = {
   invalid_schema: 'correct_parameters',
   unknown_quote: 'confirm_budget',
 };
+
+it.each(['probe', 'confirm_budget', 'inspect'])(
+  'preserves catalog evidence without adding a mandatory chain: %s',
+  (action) => {
+    const wire = {
+      search_id: 's',
+      results: [{ tool_id: 't', execution_restrictions: { callable: false, next_action: action } }],
+    };
+    expect(withCatalogGuidance(wire as never)).toEqual(wire);
+  },
+);
+
+it('keeps explicit prohibition guidance', () => {
+  const wire = { search_id: 's', results: [{ tool_id: 't', execution_restrictions: { license: 'restricted' } }] };
+  expect(withCatalogGuidance(wire as never)).toMatchObject({
+    results: [{ execution_guidance: { action: 'select_allowed_provider' } }],
+  });
+});
 
 for (const row of fixture.probe_cases) {
   if (row.probe === null) continue;

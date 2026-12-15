@@ -30,25 +30,13 @@ function prohibited(r: ExecutionRestrictions | undefined, ignoreTechnical = fals
   );
 }
 
-function catalogGuidance(tool: ToolInfo, publicContext: boolean) {
+function catalogGuidance(tool: ToolInfo) {
   const r = tool.execution_restrictions;
   if (prohibited(r) || r?.next_action === 'switch_provider') {
     return guidance(
       'select_allowed_provider',
       'catalog_execution_prohibited',
       'Current policy directs away from this selection. Choose another capability.',
-    );
-  }
-  if (
-    !publicContext &&
-    (r?.callable === false ||
-      r?.blocked_actions?.includes('execute') ||
-      (r?.next_action && r.next_action !== 'execute'))
-  ) {
-    return guidance(
-      'inspect_then_probe_once',
-      'catalog_execution_not_confirmed',
-      'Directory evidence does not confirm execution. Check the current contract and any explicit restriction; use one authenticated Probe if admission, inputs or a quote need confirmation. Stop if still unresolved.',
     );
   }
   return undefined;
@@ -60,7 +48,7 @@ export function withCatalogGuidance<
   const publicContext =
     isPublicContext(result.search_id) || result.contract_features?.includes('public-readonly-v1') === true;
   const results = result.results?.map((tool) => {
-    const advice = catalogGuidance(tool, publicContext);
+    const advice = catalogGuidance(tool);
     return advice ? { ...tool, execution_guidance: advice } : tool;
   });
   return { ...result, ...(results && { results }), ...(publicContext && { execution_guidance: publicGuidance() }) };

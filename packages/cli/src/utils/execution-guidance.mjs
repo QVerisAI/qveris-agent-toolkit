@@ -64,17 +64,6 @@ export function catalogExecutionGuidance(tool) {
       "catalog_execution_prohibited",
       "The catalog reports an explicit execution restriction. Do not Call this selection.",
     );
-  if (
-    r?.callable === false ||
-    r?.blocked_actions?.includes?.("execute") ||
-    (r?.next_action && r.next_action !== "execute")
-  ) {
-    return guidance(
-      "inspect_then_probe_once",
-      "catalog_execution_not_confirmed",
-      "Directory evidence does not confirm execution. Check the current contract and any explicit restriction; use one authenticated Probe if admission, inputs or a quote need confirmation. Stop if still unresolved.",
-    );
-  }
   return null;
 }
 
