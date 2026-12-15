@@ -704,6 +704,43 @@ describe('MCP public tool interface', () => {
       reason,
     });
   });
+  it.each([
+    {
+      name: 'nested provider-shaped error',
+      extra: { result: { error_type: 'invalid_params', error_details: { provider_dispatched: false } }, cost: 0 },
+      expected: 'reconcile_settlement',
+    },
+    { name: 'message alone', extra: { error_message: 'invalid parameters' }, expected: 'reconcile_settlement' },
+    { name: 'uncontracted top-level code', extra: { error_code: 'invalid_params' }, expected: 'reconcile_settlement' },
+    {
+      name: 'unknown outcome',
+      extra: { execution_id: null, result: { error_type: 'invalid_params' } },
+      expected: 'review_settlement',
+    },
+    {
+      name: 'manual review wins',
+      extra: { result: { error_type: 'invalid_params' }, settlement_review: { reason_code: 'review_required' } },
+      expected: 'manual_settlement_review',
+    },
+  ])('does not infer safe parameter recovery from $name', async ({ extra, expected }) => {
+    const client = {
+      executeTool: vi.fn().mockResolvedValue({ success: false, execution_id: 'fixture-execution', ...extra }),
+      getUsageHistory: vi.fn(),
+      getCreditsLedger: vi.fn(),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: { field: '' },
+    });
+    const data = payload(result);
+    expect(result.isError).toBe(true);
+    expect(data.next_action.action).toBe(expected);
+    expect(data.next_action.automatic).toBe(false);
+    expect(client.executeTool).toHaveBeenCalledOnce();
+    expect(client.getUsageHistory).not.toHaveBeenCalled();
+    expect(client.getCreditsLedger).not.toHaveBeenCalled();
+  });
 });
 
 function hasErrorCode(error: unknown, code: string): boolean {

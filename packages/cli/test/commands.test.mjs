@@ -793,6 +793,46 @@ test("main accepts separate idempotency-key values for Call and reconciliation",
   });
 });
 
+test("untrusted parameter errors retain settlement recovery without replay", async () => {
+  const previousExitCode = process.exitCode;
+  const cases = [
+    [
+      { result: { error_type: "invalid_params", error_details: { provider_dispatched: false } }, cost: 0 },
+      "reconcile_settlement",
+    ],
+    [{ error_message: "invalid parameters" }, "reconcile_settlement"],
+    [{ error_code: "invalid_params" }, "reconcile_settlement"],
+    [{ execution_id: null, result: { error_type: "invalid_params" } }, "lookup_execution"],
+    [
+      { result: { error_type: "invalid_params" }, settlement_review: { reason_code: "review_required" } },
+      "manual_settlement_review",
+    ],
+  ];
+  try {
+    for (const [extra, expected] of cases) {
+      process.exitCode = undefined;
+      await withTempConfig(async () => {
+        await withMockFetch(
+          () => response({ success: false, execution_id: "fixture-execution", ...extra }),
+          async (requests) => {
+            const output = await captureOutput(() =>
+              runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+            );
+            const data = jsonFromStdout(output.stdout);
+            assert.equal(data.next_action.action, expected);
+            assert.equal(data.next_action.automatic, false);
+            assert.equal(data.recovery.retryable, false);
+            assert.equal(requests.filter((request) => request.method === "POST").length, 1);
+            assert.ok(requests.every((request) => request.method === "POST" || request.method === "GET"));
+          },
+        );
+      });
+    }
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
 test("successful execution with a settlement review requires manual action without replay", async () => {
   const previousExitCode = process.exitCode;
   const review = {
