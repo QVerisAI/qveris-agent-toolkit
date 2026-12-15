@@ -2,6 +2,69 @@ import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { executeQverisMcpTool } from './index.js';
 import type { QverisClient } from './api/client.js';
+import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
+import type { ProbeResponse } from './types.js';
+
+it.each([
+  { authentication: 'required' },
+  { eligibility: 'required' },
+  { license: 'required' },
+  { blocked_actions: ['execute'] },
+])('does not advise execute when current preflight carries an unresolved restriction: %j', (restriction) => {
+  const wire = {
+    executable: true,
+    schema: { valid: true },
+    recovery: { next_action: 'execute' },
+    execution_restrictions: { callable: true, next_action: 'execute', ...restriction },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(wire, false).action).toBe('stop_and_review_preflight');
+});
+
+it('does not override budget confirmation with an execute action', () => {
+  const wire = {
+    executable: true,
+    schema: { valid: true },
+    recovery: { next_action: 'execute' },
+    execution_restrictions: { callable: true, next_action: 'confirm_budget' },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(wire, false).action).toBe('confirm_budget');
+});
+
+it.each([
+  { callable: false, blocked_actions: ['execute'] },
+  { callable: true, next_action: 'confirm_budget' },
+  { callable: true, next_action: 'authorize' },
+  { callable: true, license: 'required' },
+  { callable: true, allowed_actions: ['discover', 'inspect'] },
+  { callable: true, authentication: 'required' },
+])('does not forward execution advice that conflicts with restrictions: %j', (restrictions) => {
+  const wire = {
+    results: [
+      { tool_id: 't', execution_restrictions: restrictions, execution_guidance: { action: 'review_and_call' } },
+    ],
+  };
+  expect(withCatalogGuidance(wire as never)).toMatchObject({
+    results: [
+      {
+        execution_restrictions: restrictions,
+        execution_guidance: { action: 'stop_and_review_preflight', reason: 'conflicting_catalog_guidance' },
+      },
+    ],
+  });
+  const noAdvice = { results: [{ tool_id: 't', execution_restrictions: restrictions }] };
+  expect(withCatalogGuidance(noAdvice as never)).toEqual(noAdvice);
+});
+
+it('never retains executable advice in a public read-only context', () => {
+  const wire = {
+    search_id: 'pub_fixture',
+    results: [{ tool_id: 't', execution_restrictions: {}, execution_guidance: { action: 'review_and_call' } }],
+  };
+  expect(withCatalogGuidance(wire as never)).toMatchObject({
+    execution_guidance: { action: 'connect_qveris_execution' },
+    results: [{ execution_guidance: { action: 'connect_qveris_execution' } }],
+  });
+});
 
 interface ProbeCase {
   name: string;
@@ -27,6 +90,91 @@ const expected: Record<string, string> = {
   invalid_schema: 'correct_parameters',
   unknown_quote: 'confirm_budget',
 };
+
+it('keeps quote-only results separate from input validation and respects explicit restrictions', async () => {
+  for (const next_action of ['execute', 'probe']) {
+    const wire = {
+      executable: true,
+      status: 1,
+      exists: true,
+      execution_restrictions: { next_action, callable: next_action === 'execute' },
+      recovery: { next_action },
+      quote: { currency: 'credits', exact: true, estimate_credits: 0 },
+    };
+    const executeTool = vi.fn();
+    const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'session', 'probe', {
+      tool_id: fixture.tool_id,
+      checks: ['quote'],
+      parameters: fixture.parameters,
+    });
+    expect(result.structuredContent).toMatchObject({
+      ...wire,
+      execution_guidance:
+        next_action === 'execute'
+          ? { action: 'review_and_call', reason: 'schema_not_checked', automatic: false }
+          : { action: 'stop_and_review_preflight', automatic: false },
+    });
+    expect(executeTool).not.toHaveBeenCalled();
+  }
+});
+
+it.each(['discover', 'cache'])('uses a matching %s route without Inspect or Probe', async (source) => {
+  const route = { tool_id: fixture.tool_id, search_id: 'auth-route' };
+  const searchTools = vi.fn().mockResolvedValue({ search_id: route.search_id, results: [{ tool_id: route.tool_id }] });
+  const getToolsByIds = vi.fn();
+  const probeTool = vi.fn();
+  const executeTool = vi.fn().mockResolvedValue({ execution_id: 'new-execution', success: true });
+  const client = { searchTools, getToolsByIds, probeTool, executeTool } as unknown as QverisClient;
+  if (source === 'discover') {
+    const discovered = await executeQverisMcpTool(client, 'session', 'discover', { query: 'lookup' });
+    expect(discovered.structuredContent?.search_id).toBe(route.search_id);
+  }
+  const current = { target: 'current-object' };
+  const call = await executeQverisMcpTool(client, 'session', 'call', { ...route, params_to_tool: current });
+  expect(call.isError).not.toBe(true);
+  expect(searchTools).toHaveBeenCalledTimes(source === 'discover' ? 1 : 0);
+  expect(getToolsByIds).not.toHaveBeenCalled();
+  expect(probeTool).not.toHaveBeenCalled();
+  expect(executeTool).toHaveBeenCalledTimes(1);
+  expect(executeTool).toHaveBeenCalledWith(
+    route.tool_id,
+    expect.objectContaining({ parameters: current, search_id: route.search_id }),
+  );
+});
+
+it.each(['probe', 'confirm_budget', 'inspect'])(
+  'preserves catalog evidence without adding a mandatory chain: %s',
+  (action) => {
+    const wire = {
+      search_id: 's',
+      results: [{ tool_id: 't', execution_restrictions: { callable: false, next_action: action } }],
+    };
+    expect(withCatalogGuidance(wire as never)).toEqual(wire);
+  },
+);
+
+it('keeps explicit prohibition guidance', () => {
+  const wire = { search_id: 's', results: [{ tool_id: 't', execution_restrictions: { license: 'restricted' } }] };
+  expect(withCatalogGuidance(wire as never)).toMatchObject({
+    results: [{ execution_guidance: { action: 'select_allowed_provider' } }],
+  });
+});
+
+it('retains upstream authorization and budget guidance without changing its content', () => {
+  for (const action of ['authorize', 'confirm_budget']) {
+    const wire = {
+      results: [
+        {
+          tool_id: 't',
+          execution_restrictions: { callable: false, next_action: action },
+          execution_guidance: { action, reason: 'fixture' },
+        },
+      ],
+    };
+    expect(withCatalogGuidance(wire as never)).toEqual(wire);
+  }
+});
 
 for (const row of fixture.probe_cases) {
   if (row.probe === null) continue;
@@ -59,6 +207,81 @@ for (const row of fixture.probe_cases) {
     expect(executeTool).not.toHaveBeenCalled();
   });
 }
+
+it.each([
+  'dictionary_contract_conflict',
+  'dictionary_contract_invalid',
+  'dictionary_contract_unsupported',
+  'parameter_contract_conflict',
+])('recommends inspecting the contract for a %s schema violation', async (code) => {
+  const wire = {
+    executable: false,
+    schema: { valid: false, violations: [{ type: code, message: 'Source contract cannot validate this request.' }] },
+    recovery: {
+      next_action: 'probe',
+      retryable: false,
+      missing_fields: [],
+      safe_fixes: [],
+      provider_fallback: false,
+    },
+  };
+  const executeTool = vi.fn();
+  const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
+  expect(result.structuredContent).toMatchObject({
+    ...wire,
+    execution_guidance: { action: 'inspect', reason: code, automatic: false },
+  });
+  expect(executeTool).not.toHaveBeenCalled();
+});
+
+it('still recommends correcting user inputs for ordinary schema violations', async () => {
+  const wire = {
+    executable: false,
+    schema: { valid: false, violations: [{ type: 'missing', param: 'field', message: 'Required' }] },
+    recovery: {
+      next_action: 'probe',
+      retryable: true,
+      missing_fields: ['field'],
+      safe_fixes: [],
+      provider_fallback: false,
+    },
+  };
+  const executeTool = vi.fn();
+  const client = { probeTool: vi.fn().mockResolvedValue(wire), executeTool } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'session', 'probe', { tool_id: 'fixture', parameters: {} });
+  expect(result.structuredContent).toMatchObject({
+    ...wire,
+    execution_guidance: { action: 'correct_parameters', automatic: false },
+  });
+  expect(executeTool).not.toHaveBeenCalled();
+});
+
+it('honors an explicit contract refresh action without executing it', () => {
+  const probe = {
+    schema: { valid: false, violations: [] },
+    recovery: { next_action: 'refresh_contract' },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(probe, false)).toMatchObject({
+    action: 'inspect',
+    reason: 'contract_refresh_required',
+    automatic: false,
+  });
+});
+
+it.each([
+  'dictionary_contract_conflict',
+  'dictionary_contract_invalid',
+  'dictionary_contract_unsupported',
+  'parameter_contract_conflict',
+])('does not override a prohibition for %s', (code) => {
+  const probe = {
+    schema: { valid: false, violations: [{ type: code }] },
+    execution_restrictions: { license: 'restricted' },
+    recovery: { next_action: 'inspect' },
+  } as unknown as ProbeResponse;
+  expect(probeGuidance(probe, false)).toMatchObject({ action: 'select_allowed_provider', automatic: false });
+});
 
 it('does not confirm billing, preflight or execute a Call with a public context', async () => {
   const probeTool = vi.fn();

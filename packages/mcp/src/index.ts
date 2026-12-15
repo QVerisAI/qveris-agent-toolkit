@@ -449,7 +449,7 @@ export async function executeQverisMcpTool(
               type: 'text',
               text: JSON.stringify({
                 error: `Missing required parameters: ${missingFields.join(', ')}`,
-                hint: 'tool_id and search_id must come from a previous discover call',
+                hint: 'Use a matching authenticated tool_id and search_id from Discover or Inspect. Reuse a current exact route when available.',
                 next_action: requiredAction('provide_parameters', missingFields),
               }),
             },
@@ -627,30 +627,24 @@ export async function executeQverisMcpTool(
     }
     // Handle API errors.
     if (isApiError(error)) {
+      const result = {
+        error: error.message,
+        status: error.status,
+        ...(error.details !== undefined && { details: error.details }),
+        ...(error.cause && { cause: error.cause }),
+        ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
+        ...(error.recovery !== undefined && { recovery: error.recovery }),
+        next_action:
+          name === 'call' && error.idempotency_key
+            ? requiredAction('lookup_execution')
+            : name === 'call'
+              ? recoveryFor(error.status, name, error.details)
+              : (error.next_action ?? recoveryFor(error.status, name, error.details)),
+        observability: compactObject({ ...mcpObservability, api: error.observability }),
+      };
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              error: error.message,
-              status: error.status,
-              ...(error.details !== undefined && { details: error.details }),
-              ...(error.cause && { cause: error.cause }),
-              ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
-              ...(error.recovery !== undefined && { recovery: error.recovery }),
-              next_action:
-                name === 'call' && error.idempotency_key
-                  ? requiredAction('lookup_execution')
-                  : name === 'call'
-                    ? recoveryFor(error.status, name, error.details)
-                    : (error.next_action ?? recoveryFor(error.status, name, error.details)),
-              observability: compactObject({
-                ...mcpObservability,
-                api: error.observability,
-              }),
-            }),
-          },
-        ],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        structuredContent: result,
         isError: true,
       };
     }

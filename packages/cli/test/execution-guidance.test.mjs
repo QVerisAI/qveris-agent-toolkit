@@ -18,6 +18,96 @@ const expected = {
   unknown_quote: "confirm_budget",
 };
 
+test("does not forward execution advice conflicting with budget or authorization restrictions", () => {
+  for (const restrictions of [
+    { callable: false, blocked_actions: ["execute"] },
+    { callable: true, next_action: "confirm_budget" },
+    { callable: true, next_action: "authorize" },
+    { callable: true, license: "required" },
+    { callable: true, allowed_actions: ["discover", "inspect"] },
+    { callable: true, authentication: "required" },
+  ]) {
+    const wire = {
+      results: [
+        { tool_id: "t", execution_restrictions: restrictions, execution_guidance: { action: "review_and_call" } },
+      ],
+    };
+    const result = withCatalogExecutionGuidance(wire);
+    assert.deepEqual(result.results[0].execution_restrictions, restrictions);
+    assert.equal(result.results[0].execution_guidance.action, "stop_and_review_preflight");
+    const noAdvice = { results: [{ tool_id: "t", execution_restrictions: restrictions }] };
+    assert.deepEqual(withCatalogExecutionGuidance(noAdvice), noAdvice);
+  }
+});
+
+test("public context removes contradictory executable advice", () => {
+  const wire = {
+    search_id: "pub_fixture",
+    results: [{ tool_id: "t", execution_restrictions: {}, execution_guidance: { action: "review_and_call" } }],
+  };
+  const result = withCatalogExecutionGuidance(wire);
+  assert.equal(result.execution_guidance.action, "connect_qveris_execution");
+  assert.equal(result.results[0].execution_guidance.action, "connect_qveris_execution");
+});
+
+test("source contract reason alone requests a fresh inspection", () => {
+  const result = probeExecutionGuidance({ schema: { valid: false }, reason: "parameter_contract_unavailable" });
+  assert.equal(result.action, "inspect");
+});
+
+test("preflight execution advice cannot override required authorization or budget", () => {
+  for (const restriction of [
+    { authentication: "required" },
+    { eligibility: "required" },
+    { license: "required" },
+    { blocked_actions: ["execute"] },
+  ]) {
+    const wire = {
+      executable: true,
+      schema: { valid: true },
+      recovery: { next_action: "execute" },
+      execution_restrictions: { callable: true, next_action: "execute", ...restriction },
+    };
+    assert.equal(probeExecutionGuidance(wire).action, "stop_and_review_preflight");
+  }
+  const budget = {
+    executable: true,
+    schema: { valid: true },
+    recovery: { next_action: "execute" },
+    execution_restrictions: { callable: true, next_action: "confirm_budget" },
+  };
+  assert.equal(probeExecutionGuidance(budget).action, "confirm_budget");
+});
+
+test("catalog hints remain intact without creating an Inspect and Probe chain", () => {
+  for (const next_action of ["probe", "confirm_budget", "inspect"]) {
+    const wire = {
+      search_id: "s",
+      results: [{ tool_id: "t", execution_restrictions: { callable: false, next_action } }],
+    };
+    assert.deepEqual(withCatalogExecutionGuidance(wire), wire);
+  }
+  assert.equal(
+    catalogExecutionGuidance({ execution_restrictions: { license: "restricted" } }).action,
+    "select_allowed_provider",
+  );
+});
+
+test("preserves upstream authorization and budget guidance", () => {
+  for (const action of ["authorize", "confirm_budget"]) {
+    const wire = {
+      results: [
+        {
+          tool_id: "t",
+          execution_restrictions: { callable: false, next_action: action },
+          execution_guidance: { action, reason: "fixture" },
+        },
+      ],
+    };
+    assert.deepEqual(withCatalogExecutionGuidance(wire), wire);
+  }
+});
+
 test("both generations of public guidance identify the QVeris boundary and never offer public Call", () => {
   const { feature, context: _context, verification_status, ...restrictions } = fixture.public;
   for (const legacy of [false, true]) {
@@ -46,7 +136,8 @@ for (const row of fixture.probe_cases) {
     const execution_restrictions = { ...row.catalog, callable: row.callable, next_action: row.next_action };
     if (!row.probe) {
       const advice = catalogExecutionGuidance({ execution_restrictions });
-      assert.equal(advice?.action, row.callable ? undefined : "inspect_then_probe_once");
+      assert.equal(advice?.action, undefined);
+      assert.equal(execution_restrictions.next_action, row.next_action);
       return;
     }
     const denied = [
@@ -76,7 +167,20 @@ test("contradictory and unknown actions stop without replay and transient failur
     quote: { currency: "credits", exact: true, estimate_credits: 0 },
   };
   assert.equal(probeExecutionGuidance(base).action, "review_and_call");
+  for (const action of ["execute", "probe"]) {
+    const quoteOnly = {
+      ...base,
+      schema: undefined,
+      recovery: { next_action: action },
+      execution_restrictions: { callable: action === "execute", next_action: action },
+    };
+    const advice = probeExecutionGuidance(quoteOnly);
+    assert.equal(advice.action, action === "execute" ? "review_and_call" : "stop_and_review_preflight");
+    if (action === "execute") assert.equal(advice.reason, "schema_not_checked");
+  }
   for (const extra of [
+    { status: 1002 },
+    { schema: { valid: true, violations: [{ type: "missing_required" }] } },
     { execution_restrictions: { callable: false, next_action: "inspect" }, recovery: { next_action: "inspect" } },
     { execution_restrictions: { callable: true, blocked_actions: ["execute"] } },
     { recovery: { next_action: "future_action" } },
