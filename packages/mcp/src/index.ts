@@ -43,7 +43,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { v4 as uuidv4 } from 'uuid';
 
-import { createClientFromEnv, QverisClient } from './api/client.js';
+import { createClientFromEnv, hasLocallyAddedCallRecovery, QverisClient } from './api/client.js';
 import { searchToolsSchema, executeSearchTools, type SearchToolsInput } from './tools/search.js';
 import {
   executeToolSchema,
@@ -498,7 +498,7 @@ export async function executeQverisMcpTool(
         result.error_code === 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER' &&
         typeof executionId === 'string' &&
         !needsSettlementReview &&
-        result.next_action == null &&
+        (result.next_action == null || hasLocallyAddedCallRecovery(result)) &&
         (!('recovery' in result) || result.recovery == null)
           ? 'Check the current request parameters against the current contract; do not copy example values.'
           : undefined;

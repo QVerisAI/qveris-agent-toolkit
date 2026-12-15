@@ -30,6 +30,14 @@ import type {
   ExecuteTransportOptions,
 } from '../types.js';
 import { randomUUID } from 'node:crypto';
+
+const locallyAddedCallRecovery = new WeakSet<object>();
+
+/** Identifies a recovery action added locally when the server supplied none. */
+export function hasLocallyAddedCallRecovery(response: object): boolean {
+  return locallyAddedCallRecovery.has(response);
+}
+
 import {
   computeRetryDelayMs,
   DEFAULT_BASE_DELAY_MS,
@@ -381,7 +389,7 @@ export class QverisClient {
       const executionId = executionIdFrom(result) ?? null;
       if (typeof result?.success === 'boolean' && executionId) {
         if (result.success === false) {
-          return {
+          const response = {
             ...result,
             next_action: {
               action: 'reconcile_settlement',
@@ -391,6 +399,8 @@ export class QverisClient {
               reason: 'call_failed_after_submission',
             },
           };
+          if (result.next_action == null) locallyAddedCallRecovery.add(response);
+          return response;
         }
         return result;
       }
