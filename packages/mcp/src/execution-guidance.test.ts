@@ -47,6 +47,21 @@ it('keeps explicit prohibition guidance', () => {
   });
 });
 
+it('retains upstream authorization and budget guidance without changing its content', () => {
+  for (const action of ['authorize', 'confirm_budget']) {
+    const wire = {
+      results: [
+        {
+          tool_id: 't',
+          execution_restrictions: { callable: false, next_action: action },
+          execution_guidance: { action, reason: 'fixture' },
+        },
+      ],
+    };
+    expect(withCatalogGuidance(wire as never)).toEqual(wire);
+  }
+});
+
 for (const row of fixture.probe_cases) {
   if (row.probe === null) continue;
   it(`presents producer fixture: ${row.name}`, async () => {

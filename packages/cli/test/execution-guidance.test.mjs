@@ -26,6 +26,13 @@ test("catalog hints remain intact without creating an Inspect and Probe chain", 
   assert.equal(catalogExecutionGuidance({ execution_restrictions: { license: "restricted" } }).action, "select_allowed_provider");
 });
 
+test("preserves upstream authorization and budget guidance", () => {
+  for (const action of ["authorize", "confirm_budget"]) {
+    const wire = { results: [{ tool_id: "t", execution_restrictions: { callable: false, next_action: action }, execution_guidance: { action, reason: "fixture" } }] };
+    assert.deepEqual(withCatalogExecutionGuidance(wire), wire);
+  }
+});
+
 test("both generations of public guidance identify the QVeris boundary and never offer public Call", () => {
   const { feature, context: _context, verification_status, ...restrictions } = fixture.public;
   for (const legacy of [false, true]) {
