@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.
+
 - Add parameter guidance for a specific trusted local path-parameter failure while retaining settlement recovery.
 
 ### Fixed

@@ -7,6 +7,38 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("unverified parameters add conditional execution-time context without changing protection", () => {
+  for (const extra of [
+    {},
+    { execution_restrictions: { callable: false, next_action: "confirm_budget" } },
+    { reason: "insufficient_scope" },
+    { reason: "region_restricted" },
+    { execution_restrictions: { callable: false, blocked_actions: ["execute"], next_action: "execute" } },
+  ]) {
+    const base = { exists: true, executable: true, status: 1, schema: { valid: true }, ...extra };
+    const before = probeExecutionGuidance(base);
+    const after = probeExecutionGuidance({ ...base, schema: { valid: true, unverified_parameters: ["fixture"] } });
+    assert.equal(after.action, before.action);
+    assert.equal(after.reason, before.reason);
+    assert.equal(after.automatic, false);
+    assert.match(after.message, /structure.*unverified/i);
+    assert.match(after.message, /declared.*resolution.*execution/i);
+  }
+  const base = { executable: true, schema: { valid: true } };
+  for (const names of [undefined, null, [], [""], [4]]) {
+    assert.deepEqual(
+      probeExecutionGuidance({ ...base, schema: { valid: true, unverified_parameters: names } }),
+      probeExecutionGuidance(base),
+    );
+  }
+  const conflict = { executable: true, schema: { valid: true, violations: [{ type: "invalid" }] } };
+  assert.deepEqual(
+    probeExecutionGuidance({ ...conflict, schema: { ...conflict.schema, unverified_parameters: ["fixture"] } }),
+    probeExecutionGuidance(conflict),
+  );
+  assert.equal(probeExecutionGuidance(conflict).action, "stop_and_review_preflight");
+});
+
 test("dynamic quotes are not hard limits and do not trigger repeated Probe advice", () => {
   const advice = probeExecutionGuidance(
     {

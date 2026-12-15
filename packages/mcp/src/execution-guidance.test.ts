@@ -5,6 +5,46 @@ import type { QverisClient } from './api/client.js';
 import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
 import type { ProbeResponse } from './types.js';
 
+it.each([
+  { label: 'ready', extra: {}, expected: 'review_and_call' },
+  {
+    label: 'budget',
+    extra: { execution_restrictions: { callable: false, next_action: 'confirm_budget' } },
+    expected: 'confirm_budget',
+  },
+  { label: 'permission', extra: { reason: 'insufficient_scope' }, expected: 'request_qveris_execute_scope' },
+  { label: 'forbidden', extra: { reason: 'region_restricted' }, expected: 'select_allowed_provider' },
+  {
+    label: 'conflict',
+    extra: { execution_restrictions: { callable: false, blocked_actions: ['execute'], next_action: 'execute' } },
+    expected: 'stop_and_review_preflight',
+  },
+])('adds resolution context without changing $label protections', ({ extra, expected }) => {
+  const base = { exists: true, executable: true, status: 1, schema: { valid: true }, ...extra } as ProbeResponse;
+  const before = probeGuidance(base, false);
+  const after = probeGuidance({ ...base, schema: { valid: true, unverified_parameters: ['fixture'] } }, false);
+  expect(before.action).toBe(expected);
+  expect(after.action).toBe(before.action);
+  expect(after.reason).toBe(before.reason);
+  expect(after.automatic).toBe(false);
+  expect(after.message).toMatch(/structure.*unverified/i);
+  expect(after.message).toMatch(/declared.*resolution.*execution/i);
+});
+
+it.each([undefined, null, [], [''], [4]])('does not infer resolution from absent or malformed evidence %j', (names) => {
+  const base = { executable: true, schema: { valid: true } } as ProbeResponse;
+  const variant = { ...base, schema: { valid: true, unverified_parameters: names } } as ProbeResponse;
+  expect(probeGuidance(variant, false)).toEqual(probeGuidance(base, false));
+});
+
+it('does not describe contradictory schema evidence as validated', () => {
+  const schema = { valid: true, violations: [{ type: 'invalid', message: 'invalid' }] };
+  const base = { executable: true, schema } as ProbeResponse;
+  const withNames = { ...base, schema: { ...schema, unverified_parameters: ['fixture'] } };
+  expect(probeGuidance(withNames, false)).toEqual(probeGuidance(base, false));
+  expect(probeGuidance(withNames, false).action).toBe('stop_and_review_preflight');
+});
+
 it('explains that a dynamic quote cannot enforce a hard budget without suggesting another Probe', () => {
   const probe = {
     executable: true,

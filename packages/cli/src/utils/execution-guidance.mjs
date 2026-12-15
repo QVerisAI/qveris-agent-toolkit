@@ -83,6 +83,25 @@ export function catalogExecutionGuidance(tool) {
 }
 
 export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
+  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote });
+  const schema = probe?.schema;
+  const names = schema?.unverified_parameters;
+  if (
+    schema?.valid === true &&
+    (schema.violations == null || (Array.isArray(schema.violations) && schema.violations.length === 0)) &&
+    Array.isArray(names) &&
+    names.length > 0 &&
+    names.every((name) => typeof name === "string" && name.trim())
+  ) {
+    return {
+      ...advice,
+      message: `${advice.message} Structure validation only; the listed parameters remain unverified. Any declared object resolution must complete during execution.`,
+    };
+  }
+  return advice;
+}
+
+function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false } = {}) {
   const r = probe?.execution_restrictions;
   const reason = probe?.reason;
   const auth = AUTH_ACTIONS.get(reason);

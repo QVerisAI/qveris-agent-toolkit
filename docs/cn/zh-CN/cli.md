@@ -213,6 +213,8 @@ qveris probe <tool_id|index> --params '{"city":"北京"}' --checks schema,quote
 
 上下文 Call 执行预检时，明确的 credits、预算和执行限制仍然有效；余额检查本身不能证明已有支出授权。
 
+Probe 报告未核验参数时，schema 通过只说明结构有效。能力合同中声明的对象解析必须在执行时完成；原有授权和预算限制仍然有效。
+
 精确工具 Call 无法强制执行 `--max-credits`，会在派发前拒绝该参数。需要 credits 硬上限时，请使用服务端强制执行的 credits 预算或受支持的零报价守卫；单独的报价不是上限。
 
 ```bash
