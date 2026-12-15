@@ -201,6 +201,8 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 `--checks` accepts `schema`, `quote`, `coverage`, and `sample`; `--live-budget` accepts `none`, `metadata`, and `sampled`. The current contract implements schema and quote. Coverage and sample may return `unknown`. Probe does not execute the capability or consume credits.
 
+An estimated or malformed quote does not establish an execution budget, even when schema validation succeeds. Review cost and authorization before Call; use a server-enforced budget when a hard limit is required.
+
 ---
 
 ### `qveris call`

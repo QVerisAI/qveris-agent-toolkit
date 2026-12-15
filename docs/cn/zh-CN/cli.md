@@ -203,6 +203,8 @@ qveris probe <tool_id|index> --params '{"city":"北京"}' --checks schema,quote
 
 `--checks` 支持 `schema`、`quote`、`coverage` 和 `sample`；`--live-budget` 支持 `none`、`metadata` 和 `sampled`。当前契约已实现 schema 和 quote；coverage 与 sample 可能返回 `unknown`。Probe 不执行能力，也不消耗 credits。
 
+即使 schema 校验通过，估算或格式错误的报价也不能确定执行预算。Call 前须核对费用和授权；需要硬上限时使用服务端强制执行的预算。
+
 ---
 
 ### `qveris call`

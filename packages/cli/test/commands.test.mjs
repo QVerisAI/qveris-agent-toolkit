@@ -214,6 +214,38 @@ test("call dry-run validates resolved tool, params, and max size without network
   });
 });
 
+test("Probe wire with a schema-valid estimate does not recommend Call", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        assert.equal(request.method, "POST");
+        assert.ok(request.url.pathname.endsWith("/tools/probe"));
+        return response({
+          exists: true,
+          status: 1,
+          executable: true,
+          schema: { valid: true },
+          quote: { currency: "credits", estimate_credits: 1, exact: false },
+          execution_restrictions: { callable: true, next_action: "execute" },
+        });
+      },
+      async (requests) => {
+        const output = await captureOutput(() =>
+          runProbe("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            params: "{}",
+            checks: "schema,quote",
+            json: true,
+          }),
+        );
+        assert.equal(jsonFromStdout(output.stdout).execution_guidance.action, "confirm_budget");
+        assert.equal(requests.length, 1);
+      },
+    ),
+  );
+});
+
 test("zero-quote CLI Call probes exact zero and fails closed before execute otherwise", async () => {
   await withTempConfig(async () => {
     const requests = [];

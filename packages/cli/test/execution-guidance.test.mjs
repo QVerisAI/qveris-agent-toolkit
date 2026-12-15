@@ -39,6 +39,59 @@ test("unverified parameters add conditional execution-time context without chang
   assert.equal(probeExecutionGuidance(conflict).action, "stop_and_review_preflight");
 });
 
+test("inexact and malformed quotes never make schema-valid preflight ready", () => {
+  const base = { exists: true, status: 1, executable: true, schema: { valid: true } };
+  for (const quote of [
+    { currency: "credits", estimate_credits: 1, exact: false },
+    { currency: "credits", exact: true },
+  ]) {
+    const advice = probeExecutionGuidance({ ...base, quote }, { requireQuote: true });
+    assert.equal(advice.action, "confirm_budget");
+    assert.equal(advice.automatic, false);
+    assert.match(advice.message, /not a spending cap/i);
+  }
+  assert.equal(
+    probeExecutionGuidance(
+      { ...base, quote: { currency: "credits", estimate_credits: 1, exact: true } },
+      { requireQuote: true },
+    ).action,
+    "review_and_call",
+  );
+  assert.equal(probeExecutionGuidance(base).action, "review_and_call");
+  assert.equal(
+    probeExecutionGuidance(
+      { ...base, reason: "insufficient_scope", quote: { currency: "credits", estimate_credits: 1, exact: false } },
+      { requireQuote: true },
+    ).action,
+    "request_qveris_execute_scope",
+  );
+  assert.equal(
+    probeExecutionGuidance(
+      {
+        ...base,
+        execution_restrictions: { callable: false, blocked_actions: ["execute"] },
+        quote: { currency: "credits", estimate_credits: 1, exact: false },
+      },
+      { requireQuote: true },
+    ).action,
+    "stop_and_review_preflight",
+  );
+  for (const extra of [
+    { executable: false },
+    { status: 1002 },
+    { reason: "unknown_failure" },
+    { schema: { valid: true, violations: [{ type: "conflict" }] } },
+  ]) {
+    assert.equal(
+      probeExecutionGuidance(
+        { ...base, ...extra, quote: { currency: "credits", estimate_credits: 1, exact: false } },
+        { requireQuote: true },
+      ).action,
+      "stop_and_review_preflight",
+    );
+  }
+});
+
 test("dynamic quotes are not hard limits and do not trigger repeated Probe advice", () => {
   const advice = probeExecutionGuidance(
     {
