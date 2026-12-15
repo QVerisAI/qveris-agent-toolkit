@@ -102,6 +102,7 @@ export function probeGuidance(probe: ProbeResponse, requireQuote: boolean, reque
 function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: boolean, requestedToolId?: string) {
   const r = probe.execution_restrictions;
   const reason = probe.reason;
+  const echoedToolId = (probe as ProbeResponse & { tool_id?: unknown }).tool_id;
   if (
     probe.exists === false ||
     ['tool_unavailable', 'tool_disabled', 'region_restricted'].includes(reason ?? '') ||
@@ -140,10 +141,10 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
       'The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.',
     );
   if (
-    (probe.tool_id != null &&
-      (typeof probe.tool_id !== 'string' ||
-        !probe.tool_id.trim() ||
-        (requestedToolId !== undefined && probe.tool_id !== requestedToolId))) ||
+    (echoedToolId != null &&
+      (typeof echoedToolId !== 'string' ||
+        !echoedToolId.trim() ||
+        (requestedToolId !== undefined && echoedToolId !== requestedToolId))) ||
     (r != null && (typeof r !== 'object' || Array.isArray(r))) ||
     (r?.allowed_actions != null &&
       (!Array.isArray(r.allowed_actions) || r.allowed_actions.some((action) => typeof action !== 'string'))) ||
