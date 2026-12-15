@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve discovery restrictions through inspection and stop context and init execution on unknown pricing or explicit restrictions; stop context execution on unavailable preflight or unapproved charges.
+
 ### Added
 
 - Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.

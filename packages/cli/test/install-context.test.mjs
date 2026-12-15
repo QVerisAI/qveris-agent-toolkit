@@ -450,7 +450,7 @@ test("context call stops after exact and service rediscovery find no safe fallba
   );
 });
 
-test("expired context refreshes and continues unknown price without redundant probe", async () => {
+test("expired context refreshes but does not execute when price and authorization are unknown", async () => {
   const now = Math.floor(Date.now() / 1000);
   await withMockFetch(
     (request) => {
@@ -471,24 +471,229 @@ test("expired context refreshes and continues unknown price without redundant pr
       throw new Error(`Unexpected request: ${request.url.pathname}`);
     },
     async (requests) => {
-      const output = await captureOutput(() =>
-        runCall(undefined, {
-          apiKey: TEST_API_KEY,
-          baseUrl: "https://unit.test/api/v1",
-          context: liveContext({ context_issued_at: now - 120, context_expires_at: now - 1 }),
-          params: '{"symbol":"AAPL"}',
-          json: true,
-        }),
+      await assert.rejects(
+        () =>
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext({ context_issued_at: now - 120, context_expires_at: now - 1 }),
+            params: '{"symbol":"AAPL"}',
+            json: true,
+          }),
+        (error) =>
+          error instanceof CliError && error.code === "CONTEXT_QUOTE_REQUIRED" && error.action === "confirm_budget",
       );
-      const result = JSON.parse(output);
-      assert.equal(result.success, true);
-      assert.ok(result.context_handoff.warnings.some((warning) => warning.code === "PRICE_UNKNOWN"));
       assert.deepEqual(
         requests.map((request) => request.url.pathname),
-        ["/api/v1/search", "/api/v1/tools/execute"],
+        ["/api/v1/search"],
       );
     },
   );
+});
+
+for (const restriction of [
+  { callable: false, next_action: "authorize" },
+  { callable: false, next_action: "switch_provider" },
+  { callable: false, blocked_actions: ["execute"] },
+]) {
+  test(`Inspect cannot erase Discover restrictions ${JSON.stringify(restriction)}`, async () => {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search"))
+          return response({
+            search_id: "fresh-search",
+            results: [{ tool_id: "provider.company.lookup.v1", expected_cost: 0, execution_restrictions: restriction }],
+          });
+        if (request.url.pathname.endsWith("/tools/by-ids"))
+          return response({
+            results: [
+              {
+                tool_id: "provider.company.lookup.v1",
+                params: [],
+                execution_restrictions: { callable: true, next_action: "execute" },
+              },
+            ],
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`Unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          }),
+          (error) => error instanceof CliError && error.code === "CONTEXT_EXECUTION_BLOCKED",
+        );
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      },
+    );
+  });
+}
+
+test("Inspect cannot erase a Discover regional prohibition", async () => {
+  await withMockFetch(
+    (request) => {
+      if (request.url.pathname.endsWith("/search"))
+        return response({
+          search_id: "fresh-search",
+          results: [{ tool_id: "provider.company.lookup.v1", expected_cost: 0, region_allowed: false }],
+        });
+      if (request.url.pathname.endsWith("/tools/by-ids"))
+        return response({ results: [{ tool_id: "provider.company.lookup.v1", params: [], region_allowed: true }] });
+      if (request.url.pathname.endsWith("/tools/execute")) return response({ execution_id: "fixture", success: true });
+      throw new Error(`Unexpected path ${request.url.pathname}`);
+    },
+    async (requests) => {
+      await assert.rejects(
+        runCall(undefined, {
+          apiKey: TEST_API_KEY,
+          baseUrl: "https://unit.test/api/v1",
+          context: liveContext(),
+          params: "{}",
+          json: true,
+        }),
+        (error) => error instanceof CliError && error.code === "CONTEXT_EXECUTION_BLOCKED",
+      );
+      assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+    },
+  );
+});
+
+test("Inspect cannot turn an uncertain Discover price into an authorized free Call", async () => {
+  await withMockFetch(
+    (request) => {
+      if (request.url.pathname.endsWith("/search"))
+        return response({
+          search_id: "fresh-search",
+          results: [{ tool_id: "provider.company.lookup.v1", expected_cost: "variable" }],
+        });
+      if (request.url.pathname.endsWith("/tools/by-ids"))
+        return response({ results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: 0 }] });
+      if (request.url.pathname.endsWith("/tools/probe"))
+        return response({ executable: true, quote: { estimate_credits: 1, currency: "credits", exact: false } });
+      if (request.url.pathname.endsWith("/tools/execute")) return response({ execution_id: "fixture", success: true });
+      throw new Error(`Unexpected path ${request.url.pathname}`);
+    },
+    async (requests) => {
+      await assert.rejects(
+        runCall(undefined, {
+          apiKey: TEST_API_KEY,
+          baseUrl: "https://unit.test/api/v1",
+          context: liveContext(),
+          params: "{}",
+          json: true,
+        }),
+        (error) => error instanceof CliError && error.code === "CONTEXT_QUOTE_REQUIRED",
+      );
+      assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/probe")).length, 1);
+    },
+  );
+});
+
+for (const probe of [
+  { executable: false, quote: { estimate_credits: 1, currency: "credits", exact: true } },
+  { quote: { estimate_credits: 1, currency: "credits", exact: true } },
+  { executable: true, quote: { estimate_credits: 1, currency: "credits", exact: false } },
+]) {
+  test(`legacy or incomplete Probe cannot admit Call ${JSON.stringify(probe)}`, async () => {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search"))
+          return response({
+            search_id: "fresh-search",
+            results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: "variable" }],
+          });
+        if (request.url.pathname.endsWith("/tools/probe")) return response(probe);
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`Unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          }),
+          (error) => error instanceof CliError,
+        );
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      },
+    );
+  });
+}
+
+test("a current exact paid quote alone does not authorize a context Call", async () => {
+  await withMockFetch(
+    (request) => {
+      if (request.url.pathname.endsWith("/search"))
+        return response({
+          search_id: "fresh-search",
+          results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: "1 credit per call" }],
+        });
+      if (request.url.pathname.endsWith("/tools/probe"))
+        return response({ executable: true, quote: { estimate_credits: 1, currency: "credits", exact: true } });
+      if (request.url.pathname.endsWith("/tools/execute")) return response({ execution_id: "fixture", success: true });
+      throw new Error(`Unexpected path ${request.url.pathname}`);
+    },
+    async (requests) => {
+      await assert.rejects(
+        runCall(undefined, {
+          apiKey: TEST_API_KEY,
+          baseUrl: "https://unit.test/api/v1",
+          context: liveContext(),
+          params: "{}",
+          json: true,
+        }),
+        (error) => error instanceof CliError && error.action === "review_cost_and_call_direct_with_authorization",
+      );
+      assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+    },
+  );
+});
+
+test("context cannot cross from public discovery or a different Inspect search ID", async () => {
+  for (const publicSearch of [true, false]) {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search"))
+          return response({
+            search_id: publicSearch ? "pub_fixture" : "fresh-search",
+            results: [{ tool_id: "provider.company.lookup.v1", expected_cost: 0 }],
+          });
+        if (request.url.pathname.endsWith("/tools/by-ids"))
+          return response({
+            search_id: "other-search",
+            results: [{ tool_id: "provider.company.lookup.v1", params: [], expected_cost: 0 }],
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`Unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          }),
+          (error) =>
+            error instanceof CliError && ["AUTH_PUBLIC_CONTEXT", "CONTEXT_INSPECT_FAILED"].includes(error.code),
+        );
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      },
+    );
+  }
 });
 
 test("quote is a gate only when quote policy requires it", async () => {

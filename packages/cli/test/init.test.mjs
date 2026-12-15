@@ -282,6 +282,75 @@ test("init human summary prints selected tool after inspection", async () => {
   });
 });
 
+test("init does not erase explicit discovery restrictions or execute unknown prices", async () => {
+  for (const mode of ["prohibited", "unknown"]) {
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          if (request.url.pathname.endsWith("/search"))
+            return response({
+              search_id: "search-1",
+              results: [
+                {
+                  tool_id: "fixture.tool",
+                  ...(mode === "prohibited"
+                    ? {
+                        execution_restrictions: {
+                          callable: false,
+                          next_action: "switch_provider",
+                          blocked_actions: ["execute"],
+                        },
+                      }
+                    : {}),
+                },
+              ],
+            });
+          if (request.url.pathname.endsWith("/tools/by-ids"))
+            return response({
+              results: [
+                {
+                  tool_id: "fixture.tool",
+                  ...(mode === "prohibited"
+                    ? { expected_cost: 0, execution_restrictions: { callable: true, next_action: "execute" } }
+                    : {}),
+                },
+              ],
+            });
+          if (request.url.pathname.endsWith("/tools/execute"))
+            return response({ execution_id: "fixture", success: true });
+          throw new Error(`unexpected path ${request.url.pathname}`);
+        },
+        async (requests) => {
+          await assert.rejects(
+            runInit(null, { apiKey: "<fixture-key>", baseUrl: "https://unit.test/api/v1", params: "{}", json: true }),
+            (error) =>
+              error instanceof CliError &&
+              error.code === (mode === "prohibited" ? "CONTEXT_EXECUTION_BLOCKED" : "CONTEXT_QUOTE_REQUIRED"),
+          );
+          assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+        },
+      ),
+    );
+  }
+});
+
+test("init rejects a hard budget before any request", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      () => {
+        throw new Error("unexpected request");
+      },
+      async (requests) => {
+        await assert.rejects(
+          runInit(null, { apiKey: "<fixture-key>", maxCredits: "1", json: true }),
+          (error) => error instanceof CliError && error.code === "CONTEXT_BUDGET_UNSUPPORTED",
+        );
+        assert.equal(requests.length, 0);
+      },
+    ),
+  );
+});
+
 test("init call uses max size and failure hint remains copyable with single quotes", async () => {
   await withTempConfig(async () => {
     await withMockFetch(
@@ -300,6 +369,7 @@ test("init call uses max size and failure hint remains copyable with single quot
                 tool_id: "weather.tool.v1",
                 name: "Weather",
                 examples: { sample_parameters: { city: "L'Ondon" } },
+                expected_cost: 0,
               },
             ],
           });
@@ -351,6 +421,7 @@ test("init provider failures keep provider recovery hint", async () => {
                 tool_id: "weather.tool.v1",
                 name: "Weather",
                 examples: { sample_parameters: { city: "London" } },
+                expected_cost: 0,
               },
             ],
           });

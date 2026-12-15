@@ -814,6 +814,30 @@ test("ordinary Call refuses an unsupported hard budget without sending a request
   );
 });
 
+test("a caller-authorized fixed-price direct Call remains a single request", async () => {
+  const previousExitCode = process.exitCode;
+  try {
+    process.exitCode = undefined;
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          assert.ok(request.url.pathname.endsWith("/tools/execute"));
+          return response({ execution_id: "fixture-fixed-price", success: true, cost: 1 });
+        },
+        async (requests) => {
+          const output = await captureOutput(() =>
+            runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+          );
+          assert.equal(jsonFromStdout(output.stdout).success, true);
+          assert.equal(requests.length, 1);
+        },
+      ),
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+  }
+});
+
 test("explicit ordinary Call sends once without an extra Probe", async () => {
   const previousExitCode = process.exitCode;
   try {
