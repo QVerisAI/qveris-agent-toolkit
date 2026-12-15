@@ -2511,6 +2511,8 @@ End-user identity for provider OAuth readiness checks.
 
 > `optional` **executable?**: `boolean`
 
+Runtime eligibility only. Only schema.valid reports input validation.
+
 ##### execution\_constraints\_supported?
 
 > `optional` **execution\_constraints\_supported?**: `string`[]
@@ -2568,6 +2570,10 @@ Runtime reason code. Check it before interpreting a generic recovery action.
 ##### note?
 
 > `optional` **note?**: `string` \| `null`
+
+##### unverified\_parameters?
+
+> `optional` **unverified\_parameters?**: `string`[] \| `null`
 
 ##### valid
 

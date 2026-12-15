@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.
+
+- Add parameter guidance for a specific trusted local path-parameter failure while retaining settlement recovery.
+
+### Fixed
+
+- Reject unsupported exact-tool credit caps before execution and clarify budget guidance.
+
+- Respect explicit preflight budget, credit and execution restrictions before a context Call.
+
+- Preserve eligible direct Calls after pricing-only checks without claiming input validation. Recommend only missing steps.
+
+- Preserve catalog hints without adding a repeated Inspect and Probe recommendation.
+
 ## [0.13.3] - 2026-11-12
 
 ### Fixed

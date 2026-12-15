@@ -43,7 +43,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { v4 as uuidv4 } from 'uuid';
 
-import { createClientFromEnv, QverisClient } from './api/client.js';
+import { createClientFromEnv, hasLocallyAddedCallRecovery, QverisClient } from './api/client.js';
 import { searchToolsSchema, executeSearchTools, type SearchToolsInput } from './tools/search.js';
 import {
   executeToolSchema,
@@ -449,7 +449,7 @@ export async function executeQverisMcpTool(
               type: 'text',
               text: JSON.stringify({
                 error: `Missing required parameters: ${missingFields.join(', ')}`,
-                hint: 'tool_id and search_id must come from a previous discover call',
+                hint: 'Use a matching authenticated tool_id and search_id from Discover or Inspect. Reuse a current exact route when available.',
                 next_action: requiredAction('provide_parameters', missingFields),
               }),
             },
@@ -467,6 +467,19 @@ export async function executeQverisMcpTool(
           next_action: requiredAction(advice.action),
         };
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
+
+      if ('max_credits' in (input as unknown as Record<string, unknown>)) {
+        const error = {
+          error:
+            'max_credits is not enforced for exact-tool Call. Use a server-enforced credit budget or a supported zero-quote guard.',
+          next_action: requiredAction('use_server_enforced_capability_budget'),
+        };
+        return {
+          content: [{ type: 'text', text: JSON.stringify(error) }],
+          structuredContent: error,
+          isError: true,
+        };
       }
 
       // Human-in-the-loop billing consent (MCP elicitation), when enabled and
@@ -492,6 +505,16 @@ export async function executeQverisMcpTool(
         typeof result.execution_id === 'string' && result.execution_id.trim() ? result.execution_id : null;
       const needsSettlementReview = result.settlement_review != null;
       const validSuccess = result.success === true && executionId && !needsSettlementReview;
+      const parameterGuidance =
+        input.require_zero_quote !== true &&
+        result.success === false &&
+        result.error_code === 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER' &&
+        typeof executionId === 'string' &&
+        !needsSettlementReview &&
+        (result.next_action == null || hasLocallyAddedCallRecovery(result)) &&
+        (!('recovery' in result) || result.recovery == null)
+          ? 'Check the current request parameters against the current contract; do not copy example values.'
+          : undefined;
       const action = needsSettlementReview
         ? 'manual_settlement_review'
         : validSuccess
@@ -501,6 +524,7 @@ export async function executeQverisMcpTool(
             : 'review_settlement';
       const resultWithAction = {
         ...result,
+        ...(parameterGuidance && { parameter_guidance: parameterGuidance }),
         next_action: {
           action,
           automatic: false,
@@ -627,30 +651,24 @@ export async function executeQverisMcpTool(
     }
     // Handle API errors.
     if (isApiError(error)) {
+      const result = {
+        error: error.message,
+        status: error.status,
+        ...(error.details !== undefined && { details: error.details }),
+        ...(error.cause && { cause: error.cause }),
+        ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
+        ...(error.recovery !== undefined && { recovery: error.recovery }),
+        next_action:
+          name === 'call' && error.idempotency_key
+            ? requiredAction('lookup_execution')
+            : name === 'call'
+              ? recoveryFor(error.status, name, error.details)
+              : (error.next_action ?? recoveryFor(error.status, name, error.details)),
+        observability: compactObject({ ...mcpObservability, api: error.observability }),
+      };
       return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              error: error.message,
-              status: error.status,
-              ...(error.details !== undefined && { details: error.details }),
-              ...(error.cause && { cause: error.cause }),
-              ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
-              ...(error.recovery !== undefined && { recovery: error.recovery }),
-              next_action:
-                name === 'call' && error.idempotency_key
-                  ? requiredAction('lookup_execution')
-                  : name === 'call'
-                    ? recoveryFor(error.status, name, error.details)
-                    : (error.next_action ?? recoveryFor(error.status, name, error.details)),
-              observability: compactObject({
-                ...mcpObservability,
-                api: error.observability,
-              }),
-            }),
-          },
-        ],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        structuredContent: result,
         isError: true,
       };
     }
