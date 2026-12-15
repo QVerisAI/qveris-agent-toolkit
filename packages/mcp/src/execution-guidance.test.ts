@@ -5,6 +5,21 @@ import type { QverisClient } from './api/client.js';
 import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
 import type { ProbeResponse } from './types.js';
 
+it('explains that a dynamic quote cannot enforce a hard budget without suggesting another Probe', () => {
+  const probe = {
+    executable: true,
+    schema: { valid: true },
+    quote: { exact: false, currency: 'credits', estimate_credits: 1 },
+    execution_restrictions: { callable: false, next_action: 'confirm_budget' },
+    recovery: { next_action: 'confirm_budget' },
+  } as unknown as ProbeResponse;
+  const advice = probeGuidance(probe, true);
+  expect(advice.action).toBe('confirm_budget');
+  expect(advice.message).toMatch(/quote is not a spending cap/i);
+  expect(advice.message).toMatch(/server-enforced credit budget/i);
+  expect(advice.message).not.toMatch(/probe|retry/i);
+});
+
 it('reports an explicit insufficient-balance recovery before generic budget confirmation', () => {
   const probe = {
     exists: true,

@@ -469,6 +469,19 @@ export async function executeQverisMcpTool(
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
 
+      if ('max_credits' in (input as unknown as Record<string, unknown>)) {
+        const error = {
+          error:
+            'max_credits is not enforced for exact-tool Call. Use a server-enforced credit budget or a supported zero-quote guard.',
+          next_action: requiredAction('use_server_enforced_capability_budget'),
+        };
+        return {
+          content: [{ type: 'text', text: JSON.stringify(error) }],
+          structuredContent: error,
+          isError: true,
+        };
+      }
+
       // Human-in-the-loop billing consent (MCP elicitation), when enabled and
       // the client supports it. Declining cancels the charged call.
       if (confirmCall && !(await confirmCall({ toolId: input.tool_id }))) {

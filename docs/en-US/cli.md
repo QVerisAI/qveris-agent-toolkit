@@ -211,6 +211,8 @@ For a confirmed local empty path parameter, the response can include `parameter_
 
 When a context Call performs a preflight, explicit credit, budget and execution restrictions remain in force. A balance check alone does not establish spending authorization.
 
+An exact-tool Call cannot enforce `--max-credits` and rejects it before dispatch. For a hard credit limit, use a server-enforced credit budget or a supported zero-quote guard; a quote alone is not a cap.
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```

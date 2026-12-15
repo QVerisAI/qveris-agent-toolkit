@@ -48,6 +48,7 @@ function resolveMaxSize(flags) {
 }
 
 export async function runCall(idOrIndex, flags) {
+  assertContextBudgetSupported(flags.maxCredits);
   const installContext = flags.context ? resolveInstallContext(flags.context) : null;
   if (isPublicDiscoveryContext(flags.discoveryId)) throw new CliError("AUTH_PUBLIC_CONTEXT");
   let apiKey;
@@ -75,7 +76,6 @@ export async function runCall(idOrIndex, flags) {
     if (flags.discoveryId) {
       throw new CliError("CONTEXT_INVALID", "Do not combine a stored --discovery-id with --context");
     }
-    assertContextBudgetSupported(flags.maxCredits);
     const parameters = resolveParams(flags.params || "{}");
     const authorizationContext = await resolveAuthorizationContextId({ apiKey });
     const contextCredentialProvider = createAuthorizationContextCredentialProvider({
@@ -321,9 +321,13 @@ function assertContextBudgetSupported(value) {
       missingFields: ["max_credits"],
     });
   }
-  throw contextError("CONTEXT_BUDGET_UNSUPPORTED", "--max-credits cannot be enforced for an exact-tool context call", {
-    action: "use_server_enforced_capability_budget_or_remove_budget_cap",
-  });
+  throw contextError(
+    "CONTEXT_BUDGET_UNSUPPORTED",
+    "--max-credits cannot be enforced for this exact-tool Call; use a server-enforced credit budget or a supported zero-quote guard",
+    {
+      action: "use_server_enforced_capability_budget",
+    },
+  );
 }
 
 function assertExecutionPolicy(tool, flags) {
@@ -635,9 +639,13 @@ async function resolveCurrentContextTool({
       });
     }
     if (actions.includes("confirm_budget")) {
-      throw contextError("CONTEXT_QUOTE_REQUIRED", "Current preflight requires budget authorization before Call", {
-        action: "confirm_budget",
-      });
+      throw contextError(
+        "CONTEXT_QUOTE_REQUIRED",
+        "Current preflight requires budget authorization. A quote is not a cap; for a hard limit use a server-enforced credit budget or a supported zero-quote guard",
+        {
+          action: "confirm_budget",
+        },
+      );
     }
     if (
       restrictions?.callable === false ||

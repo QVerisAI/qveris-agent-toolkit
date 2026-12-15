@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Reject unsupported exact-tool credit caps before confirmation or execution and clarify budget guidance.
+
 - Report explicit preflight recharge requirements as insufficient credits.
 
 - Preserve eligible direct Calls after pricing-only checks without claiming input validation. Recommend only missing steps.

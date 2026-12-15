@@ -158,7 +158,7 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
     return guidance(
       "confirm_budget",
       "quote_or_budget_confirmation_required",
-      "Review a usable current quote and the applicable budget before Call.",
+      "A quote is not a spending cap. If a hard limit applies, stop and use a server-enforced credit budget or a supported zero-quote guard; otherwise review current costs and authorization.",
     );
   const conflicting =
     r?.callable === false ||

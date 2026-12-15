@@ -793,6 +793,27 @@ test("main accepts separate idempotency-key values for Call and reconciliation",
   });
 });
 
+test("ordinary Call refuses an unsupported hard budget without sending a request", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      () => response({ execution_id: "fixture", success: true }),
+      async (requests) => {
+        await assert.rejects(
+          runCall("tool-fixture", {
+            apiKey: "<fixture-key>",
+            discoveryId: "search-1",
+            params: "{}",
+            maxCredits: "1",
+            json: true,
+          }),
+          (error) => error.code === "CONTEXT_BUDGET_UNSUPPORTED",
+        );
+        assert.equal(requests.length, 0);
+      },
+    ),
+  );
+});
+
 test("explicit ordinary Call sends once without an extra Probe", async () => {
   const previousExitCode = process.exitCode;
   try {

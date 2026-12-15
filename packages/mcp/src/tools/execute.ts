@@ -154,6 +154,11 @@ export async function executeExecuteTool(
   input: ExecuteToolInput,
   defaultSessionId: string,
 ): Promise<ExecuteResponse> {
+  if ('max_credits' in (input as unknown as Record<string, unknown>)) {
+    throw new Error(
+      'max_credits is not enforced for exact-tool Call. Use a server-enforced credit budget or a supported zero-quote guard.',
+    );
+  }
   if (!isParamsObject(input.params_to_tool)) {
     throw new Error('params_to_tool must be a JSON object.');
   }

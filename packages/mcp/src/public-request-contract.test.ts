@@ -17,6 +17,30 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ajv = new Ajv2020.default({ strict: false, strictNumbers: true });
 
+test('ordinary Call refuses an unsupported credit cap without sending a request', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const confirm = vi.fn().mockResolvedValue(true);
+  const result = await executeQverisMcpTool(
+    client,
+    'fixture',
+    'call',
+    {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: {},
+      max_credits: 1,
+    },
+    () => {},
+    confirm,
+  );
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toMatch(/max_credits.*not enforced/i);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 test.each([true, false])('ordinary Call with host confirmation %s does not force Probe', async (approved) => {
   const fetch = vi
     .fn()

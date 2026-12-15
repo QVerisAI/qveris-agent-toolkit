@@ -7,6 +7,23 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("dynamic quotes are not hard limits and do not trigger repeated Probe advice", () => {
+  const advice = probeExecutionGuidance(
+    {
+      executable: true,
+      schema: { valid: true },
+      quote: { exact: false, currency: "credits", estimate_credits: 1 },
+      execution_restrictions: { callable: false, next_action: "confirm_budget" },
+      recovery: { next_action: "confirm_budget" },
+    },
+    { requireQuote: true },
+  );
+  assert.equal(advice.action, "confirm_budget");
+  assert.match(advice.message, /quote is not a spending cap/i);
+  assert.match(advice.message, /server-enforced credit budget/i);
+  assert.doesNotMatch(advice.message, /probe|retry/i);
+});
+
 test("reports explicit insufficient balance before generic budget confirmation", () => {
   const probe = {
     exists: true,

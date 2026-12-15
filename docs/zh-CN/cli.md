@@ -211,6 +211,8 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 上下文 Call 执行预检时，明确的积分、预算和执行限制仍然有效；余额检查本身不能证明已有支出授权。
 
+精确工具 Call 无法强制执行 `--max-credits`，会在派发前拒绝该参数。需要积分硬上限时，请使用服务端强制执行的积分预算或受支持的零报价守卫；单独的报价不是上限。
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```

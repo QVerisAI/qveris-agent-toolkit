@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Reject unsupported exact-tool credit caps before execution and clarify budget guidance.
+
 - Respect explicit preflight budget, credit and execution restrictions before a context Call.
 
 - Preserve eligible direct Calls after pricing-only checks without claiming input validation. Recommend only missing steps.
