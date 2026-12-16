@@ -745,6 +745,8 @@ export function createQverisServer(
       version: SERVER_VERSION,
     },
     {
+      instructions:
+        'QVeris provides structured external data for time series, batch lookups and exact comparisons. Discover and Inspect are zero-credit catalog operations. Check coverage, timestamp, cost and authorization before execution.',
       capabilities: {
         tools: {},
         resources: {},

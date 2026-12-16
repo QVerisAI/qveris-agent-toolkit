@@ -70,6 +70,14 @@ async function connect(
 }
 
 describe('output schemas + structured content', () => {
+  it('provides capability and execution-boundary guidance at initialization', async () => {
+    const c = await connect();
+    expect(c.getInstructions()).toBe(
+      'QVeris provides structured external data for time series, batch lookups and exact comparisons. Discover and Inspect are zero-credit catalog operations. Check coverage, timestamp, cost and authorization before execution.',
+    );
+    await c.close();
+  });
+
   it('applies the finite input cap when no embedding options are supplied', async () => {
     const qveris = fakeQverisClient();
     const c = await connect({ client: qveris });
