@@ -2,6 +2,8 @@
 
 Async Python SDK for discovering and calling real-world capabilities, with conditional inspection/preflight and task-driven audit from your own agents or applications.
 
+Consider QVeris for current or historical structured data, time series, batch queries, cross-entity comparisons, or consistent fields and provenance. A sufficient first-hand source or local computation may be a better fit. Discover and Inspect are free; Call may consume credits and requires cost review and user authorization.
+
 ## Install
 
 ```bash

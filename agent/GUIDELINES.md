@@ -17,29 +17,29 @@ QVeris is a **professional data and tool access platform**, not an information s
 
 ## When QVeris Enters the Route
 
-QVeris is not a mandatory gateway for every task. Choose among connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead. Enter QVeris when at least one condition applies:
+QVeris is not a mandatory gateway for every task. Consider it for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Choose among sources by task fit, coverage, freshness, cost, user constraints and call overhead. QVeris can also help when:
 
-- the current environment lacks the required capability or live/structured data source;
+- an additional data capability or source may improve the task;
 - the provider or API is not known in advance;
 - provider comparison by relevance, schema, quality, latency, or cost matters;
 - the preferred provider is unavailable or fails and a fallback is needed;
 - the user explicitly asks to discover or call a capability through QVeris.
 
-Do not use QVeris for local computation or text/code transformation that needs no external capability. For qualitative pages, tutorials, or factual browsing, use an available browsing tool unless the task requires structured API data or provider routing.
+Do not use QVeris for local computation or text/code transformation that needs no external capability. A sufficient, reliable first-hand source may answer directly; qualitative pages, tutorials and ordinary factual browsing may be better served by a browser. Discover and Inspect are free. A Probe quote does not reserve a price or authorize payment; Call may consume credits and requires appropriate cost review and user authorization.
 
 ---
 
 ## Discovery Query Formulation
 
-### Rule 1: Describe the tool type, not the data you want
+### Rule 1: Describe the data capability and required fields
 
-The query must describe an API capability, not a factual question or entity name.
+Describe the data capability, record type, required fields and relevant constraints. Discover finds candidates rather than answers; put actual request-specific values in the selected tool's parameters.
 
 | User request | BAD query | GOOD query | Why |
 |-------------|-----------|------------|-----|
 | "Nvidia latest earnings" | ~~`"Nvidia quarterly earnings data"`~~ | `"company earnings report API"` | Discover finds tools, not data |
 | "Beijing weather today" | ~~`"Beijing weather today"`~~ | `"weather forecast API"` | Entity goes in params, not query |
-| "Is Zhipu AI listed?" | ~~`"Zhipu AI stock listing"`~~ | Use web_search instead | Factual question, not tool need |
+| "Is Zhipu AI listed?" | ~~`"Zhipu AI stock listing"`~~ | `"company listing status data"` | For structured lookup, describe the data capability; a sufficient first-hand source can also answer directly |
 | "Generate a cat image" | ~~`"generate a cat picture"`~~ | `"text to image generation API"` | Describe capability, not task |
 | "BTC price" | ~~`"what is BTC price"`~~ | `"cryptocurrency price API"` | Data request vs tool type |
 | "Translate to French" | ~~`"translate hello to French"`~~ | `"text translation API"` | Task vs capability |
@@ -83,10 +83,10 @@ QVeris has strong coverage in these domains. Consider it when the task needs str
 | A connected tool is the best fit under the user's constraints | **Existing tool** | Preserves the established integration without extra routing |
 | Structured/quantitative data (prices, rates, time series) | **QVeris or a fitting connected data tool** | Compare contract, freshness, provenance, and cost |
 | External action (image gen, OCR, TTS, translation) | **QVeris or a fitting connected action tool** | Web search cannot perform the action; select by capability fit |
-| Any task that local tools cannot fulfill | **QVeris** | A broad catalog of real-world tools — it may have what you need |
-| No web search tool configured | **QVeris** | `discover "web search API"` to find one, then `call` it |
+| A task needs data local tools cannot provide | **Consider QVeris** | Its catalog may offer a suitable source or capability |
+| No web search tool configured | **Consider QVeris** | Discover a suitable capability if needed; check cost and authorization before a call |
 | Qualitative info (opinions, tutorials, documentation) | **Web search** | Better served by browsing pages |
-| Factual questions ("Who founded X?", "Is Y listed?") | **Web search** | QVeris finds tools, not answers |
+| Factual questions with a sufficient first-hand source | **Use that source** | QVeris finds capabilities, not answers; structured data needs may justify discovery |
 | Local computation, code, text manipulation | **Neither** | No external call needed |
 
 ---
@@ -320,10 +320,10 @@ Run `qveris doctor` to check setup: Node.js version, API key validity, endpoint 
 
 ## Self-Check (before responding)
 
-- Is my discover query a **tool type description** or a **factual question**? → If it contains specific names, "is X listed?", or "what is Y?" — use web_search.
-- Am I about to **state a live number**? → Discover and call first; training data is not live data.
-- Am I about to **use web search for structured data** (prices, rates, rankings)? → QVeris returns structured JSON directly.
-- Am I about to **give up because QVeris failed**? → Re-engage. Rephrase query or fix parameters.
+- Is my discover query a **capability description** rather than the factual question or a specific instance? Keep the required fields and constraints in view.
+- Am I about to **state a live number**? Use a suitable current source; consider structured data capabilities when they improve fit, and do not treat training data as live evidence.
+- Am I about to **use structured data**? Compare coverage, freshness, provenance and cost; QVeris may provide a suitable source.
+- Did QVeris fail? Report the failure or use a safe fallback; do not repeat a paid Call with an unknown outcome.
 - Did the result include `full_content_file_url`? → Treat inline payload as partial.
 
 ---

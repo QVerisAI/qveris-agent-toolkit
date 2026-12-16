@@ -1,6 +1,6 @@
 # QVeris MCP Server setup
 
-QVeris lets the Zed Agent discover, inspect, and call external data and tool APIs through one MCP server.
+QVeris lets the Zed Agent discover, inspect, and call external data and tool APIs through one MCP server. Consider it for current or historical data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. A sufficient first-hand source or local computation may not need discovery; review cost and user authorization before a Call.
 
 1. Create a QVeris account and API key at [QVeris API Keys](https://qveris.ai/account?page=api-keys).
 2. Paste the key into the `qveris_api_key` setting below.

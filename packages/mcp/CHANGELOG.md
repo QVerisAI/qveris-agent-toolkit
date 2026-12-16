@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- Clarify when structured external data discovery may fit a task, while preserving cost and authorization boundaries.
+
 ### Added
 
 - Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.

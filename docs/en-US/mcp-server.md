@@ -564,7 +564,7 @@ The context contains public IDs and expiry only; it contains no parameters or au
 
 If the workflow must stay inside MCP, apply the same policy manually: use public IDs only as search hints, Discover again, return candidates for service-only context, require an exact current tool match, Inspect or Probe only when contract/parameter/pricing validation needs it, and Call with the fresh `search_id`. Use `usage_history` and `credits_ledger` to resolve final settlement; missing final audit data means settlement is unknown.
 
-Choose between connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead. QVeris is especially useful when a capability is missing, the provider is unknown, cross-provider comparison matters, fallback is needed, or the user requests it; it is not a mandatory gateway.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. Compare sources by coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. Discover and Inspect are free; Probe does not reserve a price or authorize payment. Call may consume credits and requires cost review and user authorization.
 
 For most QVeris tasks, use this flow:
 

@@ -2,7 +2,7 @@
 
 This extension makes the official [QVeris MCP server](https://github.com/QVerisAI/qveris-agent-toolkit/tree/main/packages/mcp) available in Zed's Agent Panel.
 
-QVeris provides a compact set of MCP tools for discovering, inspecting, validating, and calling external capabilities. It also exposes usage and credits-ledger tools for billing audit.
+QVeris provides a compact set of MCP tools for discovering, inspecting, validating, and calling external capabilities. Consider it for current or historical data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. A sufficient first-hand source or local computation may not need discovery; review cost and user authorization before a Call. It also exposes usage and credits-ledger tools for billing audit.
 
 ## Install
 

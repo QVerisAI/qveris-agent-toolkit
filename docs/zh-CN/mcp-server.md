@@ -548,7 +548,7 @@ qveris call --context @context.json --params @params.json
 
 若工作流必须完全留在 MCP 内，请手动应用同一策略：公开 ID 只作搜索提示，重新 Discover，service-only context 返回候选，要求准确的当前工具匹配，仅在合同/参数/定价验证需要时 Inspect 或 Probe，再用新的 `search_id` Call。使用 `usage_history` 和 `credits_ledger` 确定最终结算；缺少最终审计数据就表示结算未知。
 
-应根据任务适配度、数据质量/时效、费用、用户约束和调用开销，在已连接工具与 QVeris 之间选择。能力缺失、Provider 未知、需要跨 Provider 比较或 fallback，或用户明确指定 QVeris 时，QVeris 尤其适合；它不是所有任务的必经入口。
+需要当前或历史外部数据、时间序列、批量查询、跨对象比较、精确指标或一致的字段、时间戳与来源时，可考虑 QVeris。按覆盖、时效、费用和用户约束选择来源；可靠一手来源已足够或仅需本地计算时，可以跳过发现。Discover 和 Inspect 免费；Probe 报价不锁价也不代表付款授权。Call 可能消耗积分，执行前应核对费用和用户授权。
 
 对于大多数 QVeris 任务，默认使用：
 

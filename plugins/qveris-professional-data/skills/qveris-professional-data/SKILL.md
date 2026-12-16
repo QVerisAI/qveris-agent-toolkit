@@ -1,9 +1,9 @@
 ---
 name: qveris-professional-data
-description: Find and retrieve current professional data through the connected QVeris connector. Use when the user needs structured external data, provider discovery, contract inspection, parameter validation, or an explicitly requested QVeris data call.
+description: Find current, historical and structured external data through the connected QVeris connector, including time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance.
 ---
 
-Use the QVeris connector for supported external-data and research tasks. Answer ordinary writing, reasoning, and local computation directly.
+Consider the QVeris connector for supported external-data and research tasks. A sufficient, reliable first-hand source may answer directly; ordinary writing, reasoning, and local computation do not require a connector. Discover and Inspect are free. Probe does not reserve a price or authorize payment; a Call may consume credits and requires the user's authorization and appropriate cost review.
 
 1. Call `discover` with a capability-level query and a small result limit, normally 3. Preserve the returned `tool_id` and `search_id` exactly.
 2. Call `inspect` only when the discovery result lacks provider, parameter, source, restriction, or cost detail needed to select or construct a valid request. Never invent identifiers, coverage, parameters, providers, or results.
