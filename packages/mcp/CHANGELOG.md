@@ -11,6 +11,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Add an opt-in local experimental entrypoint for configured, bounded data retrieval with explicit host authorization and server-enforced zero-credit admission.
 
 - Keep uncapped approval exercises from dispatching a call until an enforceable server-side price constraint is available.
+- Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.
+
+- Add parameter guidance for a specific trusted local path-parameter failure while retaining settlement recovery.
+
+### Fixed
+
+- Reject unsupported exact-tool credit caps before confirmation or execution and clarify budget guidance.
+
+- Report explicit preflight recharge requirements as insufficient credits.
+
+- Preserve eligible direct Calls after pricing-only checks without claiming input validation. Recommend only missing steps.
+
+- Recommend inspecting the current contract for recognized contract conflicts instead of treating them as user parameter errors.
+
+- Preserve catalog hints without adding a repeated Inspect and Probe recommendation.
+
+- Return API errors consistently in text and structured MCP result channels.
 
 ## [0.15.1] - 2026-11-12
 

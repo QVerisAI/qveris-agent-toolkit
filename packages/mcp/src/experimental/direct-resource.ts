@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { QverisClient } from '../api/client.js';
 import type { BillingRule, ExecutionRestrictions } from '../types.js';
@@ -222,6 +222,7 @@ export function createDirectResource(
     inFlight = true;
     if (phase !== 'prepare') grant = false;
     let executionId: string | undefined;
+    let dispatchKey: string | undefined;
     try {
       const details = await client.getToolsByIds({ tool_ids: [contract.tool_id], session_id: sessionId });
       if (!details.search_id || isPublicContext(details.search_id) || details.results?.length !== 1)
@@ -426,13 +427,21 @@ export function createDirectResource(
       ) {
         throw new Error('client_approval_required');
       }
-      const response = await client.executeTool(contract.tool_id, {
-        search_id: callSearchId,
-        session_id: sessionId,
-        parameters: params,
-        ...(mode === 'guarded-zero' ? { require_zero_quote: true } : {}),
-        respond_with: 'full',
-      });
+      if (typeof expires !== 'string' || !Number.isFinite(Date.parse(expires)) || Date.parse(expires) <= Date.now()) {
+        throw new Error('catalog_evidence_not_current');
+      }
+      dispatchKey = randomUUID();
+      const response = await client.executeTool(
+        contract.tool_id,
+        {
+          search_id: callSearchId,
+          session_id: sessionId,
+          parameters: params,
+          ...(mode === 'guarded-zero' ? { require_zero_quote: true } : {}),
+          respond_with: 'full',
+        },
+        { idempotencyKey: dispatchKey },
+      );
       executionId =
         typeof response.execution_id === 'string' && response.execution_id.trim() ? response.execution_id : undefined;
       if (response.settlement_review != null) {
@@ -441,6 +450,7 @@ export function createDirectResource(
             status: 'review_required',
             reason: 'settlement_review_required',
             ...(executionId ? { execution_id: executionId } : {}),
+            idempotency_key: dispatchKey,
           },
           true,
         );
@@ -491,6 +501,7 @@ export function createDirectResource(
       const known = new Set([
         'contract_unavailable',
         'contract_unverified',
+        'catalog_evidence_not_current',
         'contract_mismatch',
         'parameter_not_verified',
         'zero_price_or_permission_unverified',
@@ -512,7 +523,7 @@ export function createDirectResource(
           status: 'blocked',
           reason,
           ...(executionId ? { execution_id: executionId } : {}),
-          ...(typeof err?.idempotency_key === 'string' ? { idempotency_key: err.idempotency_key } : {}),
+          ...(dispatchKey ? { idempotency_key: dispatchKey } : {}),
         },
         true,
       );

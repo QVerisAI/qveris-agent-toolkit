@@ -140,6 +140,7 @@ describe('direct resource admission and receipts', () => {
         require_zero_quote: true,
         respond_with: 'full',
       }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
     expect((await direct.invoke(args)).isError).toBe(true);
     expect(client.executeTool).toHaveBeenCalledTimes(1);
@@ -425,8 +426,9 @@ describe('direct resource admission and receipts', () => {
       status: 'blocked',
       reason: 'request_failed_or_outcome_unknown',
       execution_id: 'fixture-execution',
-      idempotency_key: 'fixture-key',
+      idempotency_key: expect.any(String),
     });
+    expect(result.structuredContent?.idempotency_key).toBe(client.executeTool.mock.calls[0][2]?.idempotencyKey);
     await direct.invoke(args);
     expect(client.executeTool).toHaveBeenCalledTimes(1);
   });
@@ -466,6 +468,8 @@ describe('direct resource admission and receipts', () => {
       const result = await direct.invoke(args);
       expect(result.isError).toBe(true);
       expect(result.structuredContent?.execution_id).toBe('fixture-execution');
+      expect(result.structuredContent?.idempotency_key).toEqual(expect.any(String));
+      expect(result.structuredContent?.idempotency_key).toBe(client.executeTool.mock.calls[0][2]?.idempotencyKey);
       await direct.invoke(args);
       expect(client.executeTool).toHaveBeenCalledTimes(1);
     },
@@ -485,7 +489,29 @@ describe('direct resource admission and receipts', () => {
       reason: 'settlement_review_required',
       execution_id: 'fixture-execution',
     });
+    expect(result.structuredContent?.idempotency_key).toEqual(expect.any(String));
+    expect(result.structuredContent?.idempotency_key).toBe(client.executeTool.mock.calls[0][2]?.idempotencyKey);
     expect(client.executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks guarded dispatch when approval outlives catalog evidence', async () => {
+    const client = fake();
+    const current = details();
+    const expiry = Date.now() + 1000;
+    current.results[0].verification.expires_at = new Date(expiry).toISOString();
+    client.getToolsByIds.mockResolvedValue(current);
+    const direct = action(client);
+    let clock: ReturnType<typeof vi.spyOn> | undefined;
+    try {
+      const result = await direct.invoke(args, async () => {
+        clock = vi.spyOn(Date, 'now').mockReturnValue(expiry + 1);
+        return true;
+      });
+      expect(result.structuredContent).toMatchObject({ status: 'blocked', reason: 'catalog_evidence_not_current' });
+      expect(client.executeTool).not.toHaveBeenCalled();
+    } finally {
+      clock?.mockRestore();
+    }
   });
 
   it('requires matching prepare in the two-step group and rechecks before its one execution', async () => {

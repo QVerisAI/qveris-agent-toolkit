@@ -48,6 +48,7 @@ function resolveMaxSize(flags) {
 }
 
 export async function runCall(idOrIndex, flags) {
+  assertContextBudgetSupported(flags.maxCredits);
   const installContext = flags.context ? resolveInstallContext(flags.context) : null;
   if (isPublicDiscoveryContext(flags.discoveryId)) throw new CliError("AUTH_PUBLIC_CONTEXT");
   let apiKey;
@@ -75,7 +76,6 @@ export async function runCall(idOrIndex, flags) {
     if (flags.discoveryId) {
       throw new CliError("CONTEXT_INVALID", "Do not combine a stored --discovery-id with --context");
     }
-    assertContextBudgetSupported(flags.maxCredits);
     const parameters = resolveParams(flags.params || "{}");
     const authorizationContext = await resolveAuthorizationContextId({ apiKey });
     const contextCredentialProvider = createAuthorizationContextCredentialProvider({
@@ -321,9 +321,13 @@ function assertContextBudgetSupported(value) {
       missingFields: ["max_credits"],
     });
   }
-  throw contextError("CONTEXT_BUDGET_UNSUPPORTED", "--max-credits cannot be enforced for an exact-tool context call", {
-    action: "use_server_enforced_capability_budget_or_remove_budget_cap",
-  });
+  throw contextError(
+    "CONTEXT_BUDGET_UNSUPPORTED",
+    "--max-credits cannot be enforced for this exact-tool Call; use a server-enforced credit budget or a supported zero-quote guard",
+    {
+      action: "use_server_enforced_capability_budget",
+    },
+  );
 }
 
 function assertExecutionPolicy(tool, flags) {
@@ -609,6 +613,50 @@ async function resolveCurrentContextTool({
     }
     steps.push("probe");
   }
+  if (probe) {
+    const restrictions = probe.execution_restrictions;
+    const actions = [restrictions?.next_action, probe.recovery?.next_action];
+    const advice = probeExecutionGuidance(probe);
+    if (
+      [
+        "select_allowed_provider",
+        "request_qveris_execute_scope",
+        "sign_in_to_provider",
+        "change_delegation_or_select_provider",
+      ].includes(advice.action) ||
+      actions.includes("authorize") ||
+      restrictions?.authentication === "required" ||
+      restrictions?.eligibility === "required" ||
+      restrictions?.license === "required"
+    ) {
+      throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current preflight does not permit execution", {
+        action: advice.action === "review_and_call" ? "review_preflight" : advice.action,
+      });
+    }
+    if (actions.includes("recharge")) {
+      throw contextError("CREDITS_INSUFFICIENT", "Current preflight requires additional credits", {
+        action: "add_credits",
+      });
+    }
+    if (actions.includes("confirm_budget")) {
+      throw contextError(
+        "CONTEXT_QUOTE_REQUIRED",
+        "Current preflight requires budget authorization. A quote is not a cap; for a hard limit use a server-enforced credit budget or a supported zero-quote guard",
+        {
+          action: "confirm_budget",
+        },
+      );
+    }
+    if (
+      restrictions?.callable === false ||
+      restrictions?.blocked_actions?.includes?.("execute") ||
+      (Array.isArray(restrictions?.allowed_actions) && !restrictions.allowed_actions.includes("execute"))
+    ) {
+      throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current preflight does not permit execution", {
+        action: advice.action === "review_and_call" ? "review_preflight" : advice.action,
+      });
+    }
+  }
   if (!schemaAnalysis.complete && probe?.schema?.valid !== true) {
     const violations = Array.isArray(probe?.schema?.violations) ? probe.schema.violations : [];
     throw contextError("CONTEXT_PROBE_FAILED", "Current probe did not validate the supplied parameters", {
@@ -792,16 +840,29 @@ async function executeCall({
     spinner.stop();
 
     const recovery = returnedCallRecovery(result);
+    const parameterGuidance =
+      flags.requireZeroQuote !== true &&
+      result?.success === false &&
+      result?.error_code === "QVERIS_LOCAL_EMPTY_PATH_PARAMETER" &&
+      typeof result.execution_id === "string" &&
+      result.execution_id.trim().length > 0 &&
+      result.settlement_review == null &&
+      result.next_action == null &&
+      result.recovery == null
+        ? "Check the current request parameters against the current contract; do not copy example values."
+        : undefined;
     if (flags.json) {
       outputJson({
         ...result,
         ...(contextMeta && { context_handoff: contextMeta }),
         ...(recovery && { recovery }),
+        ...(parameterGuidance && { parameter_guidance: parameterGuidance }),
         next_action: recovery?.next_action ?? buildNextAction("none"),
       });
     } else {
       console.log(formatCallResult(result));
       if (recovery) console.error(`  Action: ${recovery.action}`);
+      if (parameterGuidance) console.error(`  Guidance: ${parameterGuidance}`);
       if (result?.idempotency_key) {
         console.error(`  Recovery key: ${result.idempotency_key}`);
         console.error(`  Run: qveris execution lookup ${result.idempotency_key}`);

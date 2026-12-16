@@ -713,6 +713,7 @@ export interface ProbeSchemaViolation {
 
 export interface ProbeSchemaResult {
   valid: boolean;
+  unverified_parameters?: string[] | null;
   violations?: ProbeSchemaViolation[] | null;
   note?: string | null;
 }
@@ -747,6 +748,7 @@ export interface ProbeResponse {
   execution_restrictions: ExecutionRestrictions;
   recovery: ProbeRecoveryAdvice;
   exists?: boolean;
+  /** Runtime eligibility only. Only schema.valid reports input validation. */
   executable?: boolean;
   status?: number;
   /** Runtime reason code. Check it before interpreting a generic recovery action. */
