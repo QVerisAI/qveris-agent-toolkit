@@ -435,6 +435,17 @@ export class Qveris {
    * final charges are reflected in usage() and ledger().
    */
   async call(toolId: string, options: CallOptions): Promise<ExecuteResponse> {
+    if ('maxCredits' in options || 'max_credits' in options) {
+      throw new TypeError(
+        'Call does not support a server-enforced maxCredits or max_credits limit. Use an applicable server-enforced capability budget or a supported zero-quote guard.',
+      );
+    }
+    if ('require_zero_quote' in options) {
+      throw new TypeError('Call does not accept require_zero_quote. Use the boolean requireZeroQuote option.');
+    }
+    if (options.requireZeroQuote !== undefined && typeof options.requireZeroQuote !== 'boolean') {
+      throw new TypeError('requireZeroQuote must be a boolean.');
+    }
     if (isPublicDiscoveryContext(options.searchId))
       throw new Error('Public context cannot authorize Call. Refresh authenticated Inspect, inputs and quote first.');
     const endpoint = `/tools/execute?tool_id=${encodeURIComponent(toolId)}`;
