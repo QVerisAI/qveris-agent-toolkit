@@ -207,6 +207,14 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 Execute a capability with parameters. Returns structured result data, execution time, pre-settlement billing, and remaining credits. Final charge status is available through `qveris usage` and `qveris ledger`.
 
+For a confirmed local empty path parameter, the response can include `parameter_guidance` to check current parameters without copying example values. Continue to follow `next_action` for settlement; this guidance does not establish the final charge or authorize another Call.
+
+When a context Call performs a preflight, explicit credit, budget and execution restrictions remain in force. A balance check alone does not establish spending authorization.
+
+When Probe reports unverified parameters, a passing schema check establishes structure only. Any object resolution declared by the capability contract must complete during execution; the original authorization and budget restrictions still apply.
+
+An exact-tool Call cannot enforce `--max-credits` and rejects it before dispatch. For a hard credit limit, use a server-enforced credit budget or a supported zero-quote guard; a quote alone is not a cap.
+
 ```bash
 qveris call <tool_id|index> [flags]
 ```

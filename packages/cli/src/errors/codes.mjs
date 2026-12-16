@@ -163,12 +163,12 @@ export const ERROR_CODES = {
   },
   CONTEXT_QUOTE_REQUIRED: {
     message: "A current quote is required by execution policy",
-    hint: "Refresh the quote, remove the explicit quote/budget requirement, or select another provider",
+    hint: "Review cost and authorization; if a hard limit applies, use a server-enforced credit budget or a supported zero-quote guard",
     exit: EX_UNAVAILABLE,
   },
   CONTEXT_BUDGET_UNSUPPORTED: {
-    message: "A hard execution budget is unavailable for this context call",
-    hint: "Remove --max-credits, or use a capability-aware workflow with a server-enforced budget",
+    message: "A hard execution budget is unavailable for this exact-tool call",
+    hint: "Use a capability-aware workflow with a server-enforced credit budget or a supported zero-quote guard",
     exit: EX_USAGE,
   },
   CONTEXT_EXECUTION_SAFETY_UNVERIFIED: {

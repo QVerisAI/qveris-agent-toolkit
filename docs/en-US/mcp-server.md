@@ -9,6 +9,7 @@
 - `discover` — Find capabilities by natural language
 - `inspect` — Get detailed tool info (params, success rate, examples)
 - `probe` — Validate parameters and quote without execution
+  A quote and `executable: true` do not validate parameters. Request `schema` with the intended inputs; a missing schema is not a pass or an input error. Use `schema.valid` for structure only, and follow the current restrictions and budget.
 - `call` — Execute a tool with parameters
 - `usage_history` — Context-safe usage audit summary/search/export
 - `credits_ledger` — Context-safe final credit ledger summary/search/export
@@ -425,6 +426,8 @@ For provider OAuth scoped to an end user, pass the optional non-empty `sub_user_
 Use this tool to validate candidate parameters and obtain a zero-cost quote without executing the capability.
 
 Inputs are `tool_id`, optional `parameters`, optional `checks` (`schema`, `quote`, `coverage`, `sample`), and optional `live_budget` (`none`, `metadata`, `sampled`). Schema and quote are implemented; coverage and sample may return `unknown`. Probe never executes the capability or consumes credits.
+
+If Probe identifies an invalid or conflicting source contract, Inspect the capability for its current contract before deciding how to proceed; do not guess parameter values or execute while it remains unresolved.
 
 ---
 
