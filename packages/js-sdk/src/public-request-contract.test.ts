@@ -160,6 +160,40 @@ test.each([undefined, false, true])(
   },
 );
 
+test.each([
+  { maxCredits: 1 },
+  { maxCredits: 0 },
+  { max_credits: 0 },
+  { max_credits: null },
+  { require_zero_quote: true },
+  { require_zero_quote: false },
+  { require_zero_quote: 'true' },
+  { requireZeroQuote: true, require_zero_quote: false },
+  { requireZeroQuote: 'true' },
+  { requireZeroQuote: null },
+  { requireZeroQuote: 1 },
+])('rejects unsupported or malformed call cost controls before network: %j', async (extra) => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const options = { parameters: {}, ...extra } as unknown as CallOptions;
+  const expected = 'maxCredits' in extra || 'max_credits' in extra ? /server-enforced/ : /requireZeroQuote/;
+  await expect(new Qveris({ apiKey: '<fixture-key>' }).call('tool-fixture', options)).rejects.toThrow(expected);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('business parameters with cost-shaped names remain intact', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify({ execution_id: 'exec-fixture', success: true }), { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  const parameters = { maxCredits: 1, max_credits: 0, requireZeroQuote: false, require_zero_quote: true };
+  await new Qveris({ apiKey: '<fixture-key>' }).call('tool-fixture', { parameters, requireZeroQuote: true });
+  expect(fetch).toHaveBeenCalledOnce();
+  const body = JSON.parse(fetch.mock.calls[0][1].body);
+  expect(body.parameters).toEqual(parameters);
+  expect(body.require_zero_quote).toBe(true);
+});
+
 test('a rejected zero-quote guard remains a single submission and cannot use legacy replay', async () => {
   const fetch = vi.fn().mockImplementation(() =>
     Promise.resolve(
