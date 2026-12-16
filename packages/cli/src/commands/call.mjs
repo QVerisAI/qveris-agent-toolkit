@@ -1040,7 +1040,7 @@ async function executeCall({
     if (!executeStarted) {
       throw decorateFailure(err, { action: boundaryActionFor(err?.code) ?? "review_preflight" });
     }
-    if (err?.code === "PAYMENT_REVIEW_REQUIRED" || err?.code === "PAYMENT_OUTCOME_UNKNOWN") {
+    if (["PAYMENT_REVIEW_REQUIRED", "PAYMENT_OUTCOME_UNKNOWN", "ZERO_QUOTE_REVIEW_REQUIRED"].includes(err?.code)) {
       throw decorateFailure(err, { fallbackAvailable: false });
     }
     if (err?.idempotencyKey) {

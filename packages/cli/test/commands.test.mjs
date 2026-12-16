@@ -103,9 +103,9 @@ function withMockFetch(handler, fn) {
     });
 }
 
-function response(payload) {
+function response(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
-    status: 200,
+    status,
     headers: { "Content-Type": "application/json" },
   });
 }
@@ -212,6 +212,66 @@ test("call dry-run validates resolved tool, params, and max size without network
       },
     );
   });
+});
+
+test("guarded command preserves confirmed quote review without retrying", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            tool_id: "fixture.tool",
+            exists: true,
+            status: 1,
+            executable: true,
+            schema: { valid: true },
+            quote: { currency: "credits", estimate_credits: 0, exact: true },
+            execution_constraints_supported: ["require_zero_quote_v1"],
+            execution_restrictions: { callable: true, next_action: "execute" },
+          });
+        assert.equal(request.url.pathname.endsWith("/tools/execute"), true);
+        assert.equal(request.body.require_zero_quote, true);
+        return response(
+          {
+            success: false,
+            error_code: "zero_quote_required",
+            reason_code: "admission.zero_quote_required",
+            dispatch: false,
+            outcome_certainty: "not_executed",
+            retryable: false,
+            next_action: "review_quote",
+            execution_id: "exec_fixture",
+            result: { data: {} },
+            execution_time: 0.1,
+            remaining_credits: null,
+            error_message: "private upstream text",
+          },
+          409,
+        );
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            discoveryId: "search-1",
+            params: "{}",
+            requireZeroQuote: true,
+            json: true,
+          }),
+          (error) => {
+            assert.equal(error.action, "review_quote");
+            assert.equal(error.dispatch, false);
+            assert.equal(error.retryable, false);
+            assert.equal(error.idempotencyKey, undefined);
+            assert.ok(!JSON.stringify(error).includes("private upstream text"));
+            return true;
+          },
+        );
+        assert.equal(requests.filter((request) => request.url.pathname.endsWith("/tools/execute")).length, 1);
+      },
+    ),
+  );
 });
 
 test("Probe and guarded Call reject malformed or mismatched evidence", async () => {
