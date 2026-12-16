@@ -113,16 +113,18 @@ export const QVERIS_MCP_TOOL_ANNOTATIONS = {
   },
   usage_history: {
     title: 'Query QVeris usage history',
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
+    // export_file writes to the local working directory and can overwrite an
+    // export made in the same second. Hints cover every accepted mode.
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
     openWorldHint: false,
   },
   credits_ledger: {
     title: 'Query QVeris credits ledger',
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
     openWorldHint: false,
   },
   lookup_execution: {
