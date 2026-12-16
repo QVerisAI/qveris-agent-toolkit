@@ -27,7 +27,7 @@ import { buildContextDiscoveryQuery, resolveInstallContext } from "../utils/inst
 import { analyzeParameterSchema, validateParameters } from "../utils/tool-contract.mjs";
 import {
   catalogExecutionProhibited,
-  hasInvalidExecutionEvidence,
+  hasInvalidProbeEvidence,
   probeExecutionGuidance,
 } from "../utils/execution-guidance.mjs";
 import { classifyPricing, validateQuote } from "../utils/pricing-policy.mjs";
@@ -699,7 +699,7 @@ async function resolveCurrentContextTool({
     const restrictions = probe.execution_restrictions;
     const actions = [restrictions?.next_action, probe.recovery?.next_action];
     const advice = probeExecutionGuidance(probe, { requestedToolId: selected.tool_id });
-    if (hasInvalidExecutionEvidence(probe, selected.tool_id)) {
+    if (hasInvalidProbeEvidence(probe, selected.tool_id)) {
       if (probe.schema?.valid === false && probe.schema.violations != null && !Array.isArray(probe.schema.violations)) {
         throw contextError("CONTEXT_PROBE_FAILED", "Current preflight returned malformed schema evidence", {
           action: "review_preflight",

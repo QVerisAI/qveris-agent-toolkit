@@ -102,6 +102,18 @@ export function hasInvalidExecutionEvidence(evidence, requestedToolId) {
   );
 }
 
+export function hasInvalidProbeEvidence(probe, requestedToolId) {
+  const restrictions = probe?.execution_restrictions;
+  return (
+    hasInvalidExecutionEvidence(probe, requestedToolId) ||
+    (restrictions !== undefined &&
+      (restrictions === null ||
+        typeof restrictions !== "object" ||
+        Array.isArray(restrictions) ||
+        typeof restrictions.callable !== "boolean"))
+  );
+}
+
 export function probeExecutionGuidance(probe, { requireQuote = false, requestedToolId } = {}) {
   const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote, requestedToolId });
   const schema = probe?.schema;
@@ -143,10 +155,7 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
     );
-  if (
-    hasInvalidExecutionEvidence(probe, requestedToolId) ||
-    (r !== undefined && (r === null || typeof r !== "object" || Array.isArray(r) || typeof r.callable !== "boolean"))
-  )
+  if (hasInvalidProbeEvidence(probe, requestedToolId))
     return guidance(
       "stop_and_review_preflight",
       "conflicting_or_malformed_probe",
