@@ -2,6 +2,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { once } from 'node:events';
+import { createConnection } from 'node:net';
 
 import { createQverisServer } from './index.js';
 import {
@@ -179,6 +181,21 @@ describe('startHttpServer (end-to-end over Streamable HTTP)', () => {
       expect(response.status).toBe(406);
       await response.text();
       await vi.waitFor(() => expect(closed).toBe(attempt + 1));
+    }
+  });
+
+  it('closes an accepted connection that has not sent an HTTP request', async () => {
+    await startServer();
+    const accepted = once(running!.httpServer, 'connection');
+    const socket = createConnection({ host: '127.0.0.1', port: running!.port });
+    try {
+      await accepted;
+      const disconnected = once(socket, 'close');
+      await running!.close();
+      await disconnected;
+      expect(running!.httpServer.listening).toBe(false);
+    } finally {
+      socket.destroy();
     }
   });
 

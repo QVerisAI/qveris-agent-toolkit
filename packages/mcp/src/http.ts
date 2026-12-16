@@ -19,7 +19,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -634,7 +634,16 @@ export async function startHttpServer(
     }
   };
 
+  const activeSockets = new Map<Socket, number>();
   const httpServer = createServer((req, res) => {
+    const socket = req.socket;
+    activeSockets.set(socket, (activeSockets.get(socket) ?? 0) + 1);
+    res.once('close', () => {
+      if (!activeSockets.has(socket)) return;
+      const count = (activeSockets.get(socket) ?? 1) - 1;
+      activeSockets.set(socket, count);
+      if (draining && count === 0) socket.destroy();
+    });
     const pending = handler(req, res);
     // Standalone GET SSE is closed only after accepted operations finish.
     if (req.method !== 'GET') {
@@ -644,6 +653,10 @@ export async function startHttpServer(
         () => requests.delete(pending),
       );
     }
+  });
+  httpServer.on('connection', (socket) => {
+    activeSockets.set(socket, 0);
+    socket.once('close', () => activeSockets.delete(socket));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -692,7 +705,9 @@ export async function startHttpServer(
       await Promise.all([...servers].map(waitForOperations));
       const listenerClosed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
       httpServer.closeIdleConnections?.();
+      for (const [socket, count] of activeSockets) if (count === 0) socket.destroy();
       for (const transport of transports.values()) await transport.close();
+      httpServer.closeIdleConnections?.();
       transports.clear();
       sessionCredentialFingerprints.clear();
       lastSeen.clear();
