@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterEach, expect, test, vi } from 'vitest';
 import { QverisClient } from './api/client.js';
+import { executeQverisMcpTool } from './index.js';
 import { executeExecuteTool, executeToolSchema, type ExecuteToolInput } from './tools/execute.js';
 import { executeProbeTool, probeToolSchema, type ProbeToolInput } from './tools/probe.js';
 
@@ -15,6 +16,120 @@ const contracts = JSON.parse(
 afterEach(() => vi.unstubAllGlobals());
 
 const ajv = new Ajv2020.default({ strict: false, strictNumbers: true });
+
+test('ordinary Call refuses an unsupported credit cap without sending a request', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const confirm = vi.fn().mockResolvedValue(true);
+  const result = await executeQverisMcpTool(
+    client,
+    'fixture',
+    'call',
+    {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: {},
+      max_credits: 1,
+    },
+    () => {},
+    confirm,
+  );
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toMatch(/max_credits.*not enforced/i);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('ordinary Call with host confirmation %s does not force Probe', async (approved) => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ success: true, execution_id: 'fixture-execution' }), { status: 200 }),
+    );
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const confirm = vi.fn().mockResolvedValue(approved);
+  const response = await executeQverisMcpTool(
+    client,
+    'fixture',
+    'call',
+    { tool_id: 'fixture.tool', search_id: 'fixture-search', params_to_tool: {} },
+    () => {},
+    confirm,
+  );
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(approved ? 1 : 0);
+  if (approved) expect(String(fetch.mock.calls[0][0])).toContain('/tools/execute');
+  expect(Boolean(response.isError)).toBe(!approved);
+});
+
+test.each([
+  { label: 'trusted response', extra: {}, hint: true, action: 'reconcile_settlement' },
+  {
+    label: 'untrusted nested code',
+    extra: { error_code: null, result: { error_code: 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER' } },
+    hint: false,
+    action: 'reconcile_settlement',
+  },
+  {
+    label: 'upstream action',
+    extra: { next_action: { action: 'request_permission' } },
+    hint: false,
+    action: 'reconcile_settlement',
+  },
+  {
+    label: 'upstream matching action',
+    extra: {
+      next_action: {
+        action: 'reconcile_settlement',
+        automatic: false,
+        requires_user: false,
+        missing_fields: [],
+        reason: 'call_failed_after_submission',
+      },
+    },
+    hint: false,
+    action: 'reconcile_settlement',
+  },
+  {
+    label: 'upstream recovery',
+    extra: { recovery: { action: 'lookup_execution' } },
+    hint: false,
+    action: 'reconcile_settlement',
+  },
+  {
+    label: 'manual review',
+    extra: { settlement_review: { reason_code: 'review_required' } },
+    hint: false,
+    action: 'manual_settlement_review',
+  },
+])('real client preserves guidance boundaries: $label', async ({ extra, hint, action }) => {
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        success: false,
+        execution_id: 'fixture-execution',
+        error_code: 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER',
+        ...extra,
+      }),
+      { status: 200 },
+    ),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const response = await executeQverisMcpTool(client, 'fixture', 'call', {
+    tool_id: 'fixture.tool',
+    search_id: 'fixture-search',
+    params_to_tool: {},
+  });
+  const data = JSON.parse(response.content[0].text);
+  expect(Boolean(data.parameter_guidance)).toBe(hint);
+  expect(data.next_action.action).toBe(action);
+  expect(data.next_action.automatic).toBe(false);
+  expect(response.structuredContent).toEqual(data);
+  expect(fetch).toHaveBeenCalledOnce();
+});
 const validateCall = ajv.compile(executeToolSchema);
 const publicSchemas = JSON.parse(
   readFileSync(new URL('../../../docs/openapi/qveris-public-api.openapi.json', import.meta.url), 'utf8'),

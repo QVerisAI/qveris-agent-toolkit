@@ -9,6 +9,7 @@
 - `discover` — 用自然语言发现能力
 - `inspect` — 获取工具详情（参数、成功率、示例）
 - `probe` — 不执行能力的参数校验与报价
+  仅查报价时，`executable: true` 不表示参数通过。未返回 `schema` 不代表通过或输入错误。需要校验时用实际参数请求 `schema`；`schema.valid` 只说明结构，仍须遵循当前权限和预算。
 - `call` — 执行工具并传入参数
 - `usage_history` — 上下文安全的调用审计摘要 / 精确查询 / 文件导出
 - `credits_ledger` — 上下文安全的最终积分账本摘要 / 精确查询 / 文件导出
@@ -417,6 +418,8 @@ API 密钥接入步骤：
 若 provider OAuth 按终端用户隔离，请向 `probe` 和 `call` 传入相同的可选非空 `sub_user_id`。不需要子用户身份时省略；该字段不是访问令牌。
 
 用于在不执行能力的情况下校验候选参数并获取零成本报价。输入包括 `tool_id`、可选 `parameters`、可选 `checks`（`schema`、`quote`、`coverage`、`sample`）以及可选 `live_budget`（`none`、`metadata`、`sampled`）。当前已实现 schema 与 quote；coverage 和 sample 可能返回 `unknown`。Probe 不执行能力，也不消耗积分。
+
+如果 Probe 指出源契约无效或冲突，先 Inspect 能力以获取当前契约；问题未解决前不要猜测参数或执行。
 
 ---
 

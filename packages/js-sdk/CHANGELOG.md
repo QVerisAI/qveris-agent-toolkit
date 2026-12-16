@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Expose optional Probe schema evidence in `unverified_parameters`. Runtime eligibility alone does not certify input validation.
+
 ## [0.10.1] - 2026-11-12
 
 ### Fixed
