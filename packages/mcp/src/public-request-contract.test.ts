@@ -17,6 +17,82 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ajv = new Ajv2020.default({ strict: false, strictNumbers: true });
 
+test.each([
+  { label: 'valid', patch: {}, allowed: true },
+  { label: 'legacy absent identity', patch: { tool_id: undefined, execution_restrictions: undefined }, allowed: true },
+  { label: 'stale catalog evidence', patch: { verification_status: 'stale' }, allowed: true },
+  { label: 'wrong tool', patch: { tool_id: 'other.fixture' }, allowed: false },
+  { label: 'constraint string', patch: { execution_constraints_supported: 'require_zero_quote_v10' }, allowed: false },
+  {
+    label: 'malformed violations',
+    patch: { schema: { valid: true, violations: { type: 'invalid' } } },
+    allowed: false,
+  },
+  {
+    label: 'malformed allowed actions',
+    patch: { execution_restrictions: { callable: true, next_action: 'execute', allowed_actions: 'inspect' } },
+    allowed: false,
+  },
+  {
+    label: 'malformed blocked actions',
+    patch: { execution_restrictions: { callable: true, next_action: 'execute', blocked_actions: 'execute' } },
+    allowed: false,
+  },
+])('guarded actual client rejects or accepts $label without replay', async ({ patch, allowed }) => {
+  const fetch = vi.fn().mockImplementation(async (url: string) => {
+    const pathname = new URL(url).pathname;
+    if (pathname.endsWith('/probe'))
+      return Response.json({
+        tool_id: 'fixture.tool',
+        exists: true,
+        status: 1,
+        executable: true,
+        execution_constraints_supported: ['require_zero_quote_v1'],
+        schema: { valid: true },
+        quote: { exact: true, estimate_credits: 0, currency: 'credits' },
+        execution_restrictions: { callable: true, next_action: 'execute' },
+        ...patch,
+      });
+    expect(pathname.endsWith('/execute')).toBe(true);
+    return Response.json({ success: true, execution_id: 'fixture-execution' });
+  });
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const result = await executeQverisMcpTool(
+    client,
+    'fixture',
+    'execute_tool',
+    {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: {},
+      require_zero_quote: true,
+    },
+    () => {},
+  );
+  expect(Boolean(result.isError)).toBe(!allowed);
+  expect(fetch).toHaveBeenCalledTimes(allowed ? 2 : 1);
+});
+
+test('inexact price with valid schema is not advised as ready to Call', async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      executable: true,
+      schema: { valid: true },
+      quote: { currency: 'credits', estimate_credits: 1, exact: false },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const client = new QverisClient({ apiKey: '<fixture-key>', baseUrl: 'https://fixture.invalid/api/v1' });
+  const result = await executeQverisMcpTool(client, 'fixture', 'probe', {
+    tool_id: 'fixture.tool',
+    parameters: {},
+    checks: ['schema', 'quote'],
+  });
+  expect((result.structuredContent?.execution_guidance as { action: string }).action).not.toBe('review_and_call');
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 test('ordinary Call refuses an unsupported credit cap without sending a request', async () => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);

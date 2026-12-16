@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Avoid recommending execution when a ready preflight explicitly reports unknown price without a usable quote.
+
+- Reject conflicting or malformed Probe evidence before zero-quote execution and distinguish estimated quotes in guidance.
+
 - Reject unsupported exact-tool credit caps before confirmation or execution and clarify budget guidance.
 
 - Report explicit preflight recharge requirements as insufficient credits.

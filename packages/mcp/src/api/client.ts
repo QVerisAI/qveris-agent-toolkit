@@ -30,6 +30,7 @@ import type {
   ExecuteTransportOptions,
 } from '../types.js';
 import { randomUUID } from 'node:crypto';
+import { isPreDispatchPaymentRejection } from '../payment-rejection.js';
 
 const locallyAddedCallRecovery = new WeakSet<object>();
 
@@ -421,6 +422,30 @@ export class QverisClient {
       };
       throw malformed;
     } catch (error) {
+      if (isApiError(error) && error.status === 402) {
+        const confirmed =
+          isPreDispatchPaymentRejection(error.details) && error.recovery == null && error.next_action == null;
+        error.message = confirmed
+          ? 'Call was not dispatched. Review your balance and billing.'
+          : 'Execution outcome requires review.';
+        error.details = confirmed
+          ? {
+              success: false,
+              dispatch: false,
+              outcome_certainty: 'not_executed',
+              error_code: (error.details as { error_code: string }).error_code,
+              execution_id: (error.details as { execution_id: string }).execution_id,
+            }
+          : undefined;
+        error.next_action = {
+          action: confirmed ? 'review_billing' : 'lookup_execution',
+          automatic: false,
+          requires_user: true,
+          missing_fields: [],
+        };
+        if (!confirmed) error.idempotency_key = idempotencyKey;
+        throw error;
+      }
       const uncertain = isUncertainCallError(error);
       const status =
         error && typeof error === 'object' && 'status' in error ? (error as { status?: unknown }).status : undefined;

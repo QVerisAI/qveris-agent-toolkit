@@ -19,7 +19,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -634,6 +634,7 @@ export async function startHttpServer(
     }
   };
 
+  const acceptedSockets = new Set<Socket>();
   const httpServer = createServer((req, res) => {
     const pending = handler(req, res);
     // Standalone GET SSE is closed only after accepted operations finish.
@@ -644,6 +645,10 @@ export async function startHttpServer(
         () => requests.delete(pending),
       );
     }
+  });
+  httpServer.on('connection', (socket) => {
+    acceptedSockets.add(socket);
+    socket.once('close', () => acceptedSockets.delete(socket));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -692,7 +697,12 @@ export async function startHttpServer(
       await Promise.all([...servers].map(waitForOperations));
       const listenerClosed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
       httpServer.closeIdleConnections?.();
+      // An embedding dispatcher may own other requests on this listener. Only
+      // close sockets that never received any bytes; the HTTP server itself
+      // identifies idle HTTP connections without interrupting other handlers.
+      for (const socket of acceptedSockets) if (socket.bytesRead === 0) socket.destroy();
       for (const transport of transports.values()) await transport.close();
+      httpServer.closeIdleConnections?.();
       transports.clear();
       sessionCredentialFingerprints.clear();
       lastSeen.clear();
