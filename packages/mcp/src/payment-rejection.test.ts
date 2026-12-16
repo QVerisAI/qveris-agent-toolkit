@@ -13,7 +13,35 @@ const base = {
   error_message: 'private-upstream-text',
   remaining_credits: 123,
 };
+const modal = {
+  status: 'failure',
+  status_code: -1,
+  message: 'private-upstream-text',
+  error_code: 'insufficient_credits',
+  reason_code: undefined,
+  data: {
+    reason: 'insufficient_credits',
+    outcome_certainty: 'not_executed',
+    guidance: 'private-upstream-text',
+    remaining_credits: 123,
+  },
+};
 const cases = [
+  ['modal confirmed', modal, 'review_billing'],
+  ['modal fixture code', { ...modal, status_code: 500 }, 'review_billing'],
+  [
+    'legacy missing top evidence',
+    { ...modal, error_code: undefined, dispatch: undefined, outcome_certainty: undefined },
+    'lookup_execution',
+  ],
+  [
+    'modal contradictory outcome',
+    { ...modal, data: { ...modal.data, outcome_certainty: 'unknown' } },
+    'lookup_execution',
+  ],
+  ['modal contradictory reason', { ...modal, data: { ...modal.data, reason: 'other' } }, 'lookup_execution'],
+  ['modal hidden dispatch', { ...modal, data: { ...modal.data, dispatch: true } }, 'lookup_execution'],
+  ['modal settlement', { ...modal, settlement_review: {} }, 'lookup_execution'],
   ['debt', {}, 'review_billing'],
   ['balance', { error_code: 'insufficient_credits', reason_code: undefined }, 'review_billing'],
   ['missing', { dispatch: undefined }, 'lookup_execution'],
