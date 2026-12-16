@@ -335,7 +335,7 @@ test("SEC public continuation performs one guarded execute, and refuses ambiguou
     preflight = { ...ready, executable: false, reason: "insufficient_scope" };
     await assert.rejects(runCall("1", opts), { action: "request_qveris_execute_scope" });
     preflight = { ...ready, execution_restrictions: { callable: false, next_action: "inspect" } };
-    await assert.rejects(runCall("1", opts), { action: "stop_and_review_preflight" });
+    await assert.rejects(runCall("1", opts), { action: "inspect" });
     assert.equal(requests.filter((r) => r.path.endsWith("/tools/execute")).length, 0);
     preflight = ready;
     const before = requests.length;
