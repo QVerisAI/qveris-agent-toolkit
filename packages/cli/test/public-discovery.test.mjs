@@ -184,9 +184,11 @@ for (const order of [["2", "1"], ["2"]]) {
           return response({
             executable: true,
             schema: { valid: true },
-            quote: { currency: "credits", exact: true, estimate_credits: 1 },
+            quote: { currency: "credits", exact: true, estimate_credits: 0 },
+            execution_constraints_supported: ["require_zero_quote_v1"],
           });
         if (endpoint.pathname.endsWith("/tools/execute")) {
+          assert.equal(body.require_zero_quote, true);
           executions.push({ toolId: endpoint.searchParams.get("tool_id"), body });
           return response({ execution_id: `execution-${executions.length}`, success: true });
         }
@@ -225,6 +227,12 @@ for (const order of [["2", "1"], ["2"]]) {
 test("login refreshes a public selection by authenticated Inspect, then validates current input/quote before explicit Call", async () =>
   fixture(async () => {
     const requests = [];
+    let preflight = {
+      executable: true,
+      schema: { valid: true },
+      quote: { currency: "credits", exact: true, estimate_credits: 0 },
+      execution_constraints_supported: ["require_zero_quote_v1"],
+    };
     globalThis.fetch = async (url, options) => {
       const path = new URL(url).pathname;
       const body = JSON.parse(options.body);
@@ -236,13 +244,12 @@ test("login refreshes a public selection by authenticated Inspect, then validate
       }
       if (path.endsWith("/tools/probe")) {
         assert.deepEqual(body.parameters, { city: "London" });
-        return response({
-          executable: true,
-          schema: { valid: true },
-          quote: { currency: "credits", exact: true, estimate_credits: 1 },
-        });
+        return response(preflight);
       }
-      if (path.endsWith("/tools/execute")) return response({ execution_id: "synthetic-execution", success: true });
+      if (path.endsWith("/tools/execute")) {
+        assert.equal(body.require_zero_quote, true);
+        return response({ execution_id: "synthetic-execution", success: true });
+      }
       throw new Error("Unexpected request");
     };
     await runDiscover("weather", flags);
@@ -253,12 +260,19 @@ test("login refreshes a public selection by authenticated Inspect, then validate
     assert.equal(requests.length, 1);
     await runInspect(["1"], authenticated);
     assert.equal(readSession().upgradedFromPublic, true);
+    const supported = preflight;
+    preflight = { ...supported, execution_constraints_supported: [] };
+    await assert.rejects(runCall("1", authenticated), /exact zero-credit quote/);
+    preflight = { ...supported, quote: { currency: "credits", exact: true, estimate_credits: 1 } };
+    await assert.rejects(runCall("1", authenticated), /exact zero-credit quote/);
+    assert.equal(requests.filter(({ path }) => path.endsWith("/tools/execute")).length, 0);
+    preflight = supported;
     await runCall("1", authenticated);
     assert.deepEqual(
-      requests.map(({ path }) => path),
+      requests.slice(-5).map(({ path }) => path),
       [
-        "/api/v1/search",
         "/api/v1/tools/by-ids",
+        "/api/v1/tools/probe",
         "/api/v1/tools/by-ids",
         "/api/v1/tools/probe",
         "/api/v1/tools/execute",
@@ -321,7 +335,7 @@ test("SEC public continuation performs one guarded execute, and refuses ambiguou
     preflight = { ...ready, executable: false, reason: "insufficient_scope" };
     await assert.rejects(runCall("1", opts), { action: "request_qveris_execute_scope" });
     preflight = { ...ready, execution_restrictions: { callable: false, next_action: "inspect" } };
-    await assert.rejects(runCall("1", opts), { action: "stop_and_review_preflight" });
+    await assert.rejects(runCall("1", opts), { action: "inspect" });
     assert.equal(requests.filter((r) => r.path.endsWith("/tools/execute")).length, 0);
     preflight = ready;
     const before = requests.length;

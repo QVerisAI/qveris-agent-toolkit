@@ -297,6 +297,73 @@ test("API client normalizes numeric-string balances without resubmitting a paid 
   assert.equal(requests, 1);
 });
 
+test("guarded CLI Call recognizes only consistent zero-quote execute rejections", async () => {
+  const evidence = {
+    success: false,
+    error_code: "zero_quote_required",
+    reason_code: "admission.zero_quote_required",
+    dispatch: false,
+    outcome_certainty: "not_executed",
+    retryable: false,
+    next_action: "review_quote",
+    execution_id: "exec_fixture",
+    result: { data: {} },
+    execution_time: 0.01,
+    remaining_credits: 12,
+    error_message: "private upstream text",
+  };
+  for (const [changes, guarded, expected] of [
+    [{}, true, "review_quote"],
+    [{ remaining_credits: -5 }, true, "review_quote"],
+    [{ remaining_credits: null }, true, "review_quote"],
+    [{ execution_id: "id with space" }, true, "lookup_execution"],
+    [{ execution_id: "x".repeat(129) }, true, "lookup_execution"],
+    [{ execution_time: -1 }, true, "lookup_execution"],
+    [{ remaining_credits: "150" }, true, "lookup_execution"],
+    [{ dispatch: true }, true, "lookup_execution"],
+    [{ result: { data: { value: 1 } } }, true, "lookup_execution"],
+    [{ remaining_credits: {} }, true, "lookup_execution"],
+    [{ execution_time: "bad" }, true, "lookup_execution"],
+    [{}, false, "lookup_execution"],
+  ]) {
+    let requests = 0;
+    await assert.rejects(
+      withMockFetch(
+        (url, options) => {
+          requests++;
+          assert.equal(url.pathname, "/api/v1/tools/execute");
+          assert.equal(JSON.parse(options.body).require_zero_quote === true, guarded);
+          return jsonResponse({ ...evidence, ...changes }, { status: 409 });
+        },
+        () =>
+          callTool({
+            apiKey: "sk-test",
+            baseUrl: "https://unit.test/api/v1",
+            toolId: "fixture",
+            discoveryId: "fixture",
+            parameters: {},
+            requireZeroQuote: guarded,
+          }),
+      ),
+      (error) => {
+        assert.equal(error.action ?? (error.idempotencyKey ? "lookup_execution" : null), expected);
+        if (expected === "review_quote") {
+          assert.equal(error.dispatch, false);
+          assert.equal(error.retryable, false);
+          assert.ok(!JSON.stringify(error).includes("private upstream text"));
+        } else if (guarded) {
+          assert.ok(!JSON.stringify(error).includes("private upstream text"));
+          assert.ok(!JSON.stringify(error).includes("remaining_credits"));
+          assert.ok(!JSON.stringify(error).includes("execution_time"));
+          assert.equal(error.dispatch, undefined);
+        }
+        return true;
+      },
+    );
+    assert.equal(requests, 1);
+  }
+});
+
 test("guarded CLI Call sends a top-level zero-quote requirement and recovers by the same idempotency key", async () => {
   const requests = [];
   const recoveredCall = { execution_id: "exec-recovered", success: true, result: { data: { city: "London" } } };
@@ -740,8 +807,9 @@ test("API client converts HTTP failures into CLI errors", async () => {
         }),
         (err) =>
           err instanceof CliError &&
-          err.code === "CREDITS_INSUFFICIENT" &&
-          err.hint === "Purchase credits at https://unit.test/pricing",
+          err.code === "PAYMENT_OUTCOME_UNKNOWN" &&
+          err.action === "lookup_execution" &&
+          typeof err.idempotencyKey === "string",
       );
     },
   );

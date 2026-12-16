@@ -25,7 +25,11 @@ import { CliError } from "../errors/handler.mjs";
 import { bold, dim, cyan } from "../output/colors.mjs";
 import { buildContextDiscoveryQuery, resolveInstallContext } from "../utils/install-context.mjs";
 import { analyzeParameterSchema, validateParameters } from "../utils/tool-contract.mjs";
-import { catalogExecutionProhibited, probeExecutionGuidance } from "../utils/execution-guidance.mjs";
+import {
+  catalogExecutionProhibited,
+  hasInvalidProbeEvidence,
+  probeExecutionGuidance,
+} from "../utils/execution-guidance.mjs";
 import { classifyPricing, validateQuote } from "../utils/pricing-policy.mjs";
 
 // Smart max_response_size defaults:
@@ -433,6 +437,11 @@ async function resolveCurrentContextTool({
       action: "rediscover",
     });
   }
+  if (isPublicDiscoveryContext(discovery.search_id)) {
+    throw contextError("AUTH_PUBLIC_CONTEXT", "Public discovery cannot authorize a context Call", {
+      action: "authenticate",
+    });
+  }
 
   let discoveryTools = normalizeToolList(discovery);
   if (!discoveryTools) {
@@ -518,11 +527,21 @@ async function resolveCurrentContextTool({
     }
   }
 
+  if (
+    typeof discovery.search_id !== "string" ||
+    !discovery.search_id ||
+    isPublicDiscoveryContext(discovery.search_id)
+  ) {
+    throw contextError("AUTH_PUBLIC_CONTEXT", "A current authenticated discovery is required for context Call", {
+      action: "authenticate",
+    });
+  }
   const steps = fallbackFrom
     ? fallbackRediscovered
       ? ["discover", "rediscover_service", "fallback"]
       : ["discover", "fallback"]
     : ["discover"];
+  const catalogEvidence = [selected];
   let schemaAnalysis = analyzeParameterSchema(selected.params);
   if (!schemaAnalysis.complete) {
     let inspection;
@@ -550,6 +569,11 @@ async function resolveCurrentContextTool({
       throw wrapped;
     }
     const inspectedTools = normalizeToolList(inspection);
+    if (inspection?.search_id != null && inspection.search_id !== discovery.search_id) {
+      throw contextError("CONTEXT_INSPECT_FAILED", "Inspection belongs to another discovery context", {
+        action: "inspect_again",
+      });
+    }
     if (!inspectedTools) {
       throw contextError("CONTEXT_INSPECT_FAILED", "Current inspection did not return a usable tool list", {
         retryable: true,
@@ -563,6 +587,7 @@ async function resolveCurrentContextTool({
         action: "rediscover",
       });
     }
+    catalogEvidence.push(inspected);
     selected = { ...selected, ...inspected };
     steps.push("inspect");
     schemaAnalysis = analyzeParameterSchema(selected.params);
@@ -579,10 +604,67 @@ async function resolveCurrentContextTool({
     }
   }
 
-  const pricing = classifyPricing(selected);
-  const quoteRequired = flags.requireQuote || pricing.requiresQuote;
+  const priceEvidence = catalogEvidence.map(classifyPricing);
+  const pricing =
+    priceEvidence.find((item) => item.requiresQuote) ??
+    priceEvidence.find((item) => item.status === "free") ??
+    classifyPricing(selected);
+  const restrictions = catalogEvidence.map((item) => item.execution_restrictions).filter((item) => item != null);
+  if (restrictions.some((item) => typeof item !== "object" || Array.isArray(item))) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current catalog restrictions are malformed", {
+      action: "review_preflight",
+    });
+  }
+  const actions = restrictions.map((item) => item.next_action);
+  if (actions.includes("switch_provider") || catalogEvidence.some((item) => catalogExecutionProhibited(item))) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Catalog prohibits this selection", {
+      action: "select_allowed_provider",
+    });
+  }
+  if (
+    actions.includes("authorize") ||
+    restrictions.some(
+      (item) => item.authentication === "required" || item.eligibility === "required" || item.license === "required",
+    ) ||
+    catalogEvidence.some((item) => item.permission_required === true && item.permission_granted !== true)
+  ) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Resolve authorization before Call", { action: "authorize" });
+  }
+  if (actions.includes("recharge") || actions.includes("change_execution_context")) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Resolve the current execution context", {
+      action: actions.includes("recharge") ? "add_credits" : "change_execution_context",
+    });
+  }
+  if (actions.some((action) => action != null && !["execute", "probe", "confirm_budget"].includes(action))) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current catalog action requires review", {
+      action: "review_preflight",
+    });
+  }
+  if (
+    restrictions.some((item) => {
+      const resolvable = ["probe", "confirm_budget"].includes(item.next_action);
+      return (
+        (!resolvable &&
+          (item.callable === false ||
+            item.blocked_actions?.includes?.("execute") ||
+            (Array.isArray(item.allowed_actions) && !item.allowed_actions.includes("execute")))) ||
+        (item.allowed_actions != null && !Array.isArray(item.allowed_actions)) ||
+        (item.blocked_actions != null && !Array.isArray(item.blocked_actions))
+      );
+    })
+  ) {
+    throw contextError("CONTEXT_EXECUTION_BLOCKED", "Current catalog restrictions do not permit execution", {
+      action: "review_preflight",
+    });
+  }
+  const quoteRequired =
+    flags.requireQuote ||
+    pricing.requiresQuote ||
+    actions.includes("confirm_budget") ||
+    (pricing.status === "absent" && actions.includes("probe"));
   const checks = [];
-  if (!schemaAnalysis.complete) checks.push("schema");
+  const requireSchema = !schemaAnalysis.complete || actions.includes("probe");
+  if (requireSchema) checks.push("schema");
   if (quoteRequired) checks.push("quote");
   let probe;
   if (checks.length > 0) {
@@ -616,7 +698,22 @@ async function resolveCurrentContextTool({
   if (probe) {
     const restrictions = probe.execution_restrictions;
     const actions = [restrictions?.next_action, probe.recovery?.next_action];
-    const advice = probeExecutionGuidance(probe);
+    const advice = probeExecutionGuidance(probe, { requestedToolId: selected.tool_id });
+    if (hasInvalidProbeEvidence(probe, selected.tool_id)) {
+      if (probe.schema?.valid === false && probe.schema.violations != null && !Array.isArray(probe.schema.violations)) {
+        throw contextError("CONTEXT_PROBE_FAILED", "Current preflight returned malformed schema evidence", {
+          action: "review_preflight",
+          missingFields: [],
+        });
+      }
+      throw contextError(
+        "CONTEXT_EXECUTION_BLOCKED",
+        "Current preflight identity or restriction evidence is inconsistent",
+        {
+          action: "review_preflight",
+        },
+      );
+    }
     if (
       [
         "select_allowed_provider",
@@ -647,6 +744,39 @@ async function resolveCurrentContextTool({
         },
       );
     }
+    if (requireSchema && probe.schema?.valid !== true) {
+      const violations = Array.isArray(probe.schema?.violations) ? probe.schema.violations : [];
+      throw contextError("CONTEXT_PROBE_FAILED", "Current probe did not validate the supplied parameters", {
+        action: "correct_parameters",
+        missingFields: violations
+          .map((item) => item?.param)
+          .filter((param) => typeof param === "string" && param.length > 0),
+      });
+    }
+    if (quoteRequired && !validateQuote(probe.quote).valid) {
+      throw contextError("CONTEXT_QUOTE_REQUIRED", "Current pricing policy requires a usable quote", {
+        retryable: true,
+        action: "refresh_quote_or_change_budget_policy",
+      });
+    }
+    if (
+      probe.executable !== true ||
+      (probe.status !== undefined && probe.status !== 1) ||
+      probe.reason ||
+      (schemaAnalysis.complete && probe.schema?.valid === false) ||
+      (probe.schema?.violations != null &&
+        (!Array.isArray(probe.schema.violations) || probe.schema.violations.length > 0)) ||
+      actions.some((action) => action != null && action !== "execute")
+    ) {
+      throw contextError("CONTEXT_EXECUTION_BLOCKED", "Resolve current preflight restrictions before Call", {
+        action: advice.action === "review_and_call" ? "review_preflight" : advice.action,
+      });
+    }
+    if (probe.quote?.exact === false) {
+      throw contextError("CONTEXT_QUOTE_REQUIRED", "Estimated charges are not a spending cap", {
+        action: "confirm_budget",
+      });
+    }
     if (
       restrictions?.callable === false ||
       restrictions?.blocked_actions?.includes?.("execute") ||
@@ -657,7 +787,7 @@ async function resolveCurrentContextTool({
       });
     }
   }
-  if (!schemaAnalysis.complete && probe?.schema?.valid !== true) {
+  if (requireSchema && probe?.schema?.valid !== true) {
     const violations = Array.isArray(probe?.schema?.violations) ? probe.schema.violations : [];
     throw contextError("CONTEXT_PROBE_FAILED", "Current probe did not validate the supplied parameters", {
       action: "correct_parameters",
@@ -673,8 +803,25 @@ async function resolveCurrentContextTool({
       action: "refresh_quote_or_change_budget_policy",
     });
   }
+  if (pricing.status === "absent" && !quoteRequired && !flags.dryRun && !flags.requireZeroQuote) {
+    throw contextError("CONTEXT_QUOTE_REQUIRED", "Pricing is unknown. Review current pricing before executing", {
+      action: "confirm_budget",
+    });
+  }
   const quoteCost = quoteValidation?.amount;
+  if (quoteCost > 0 && !flags.dryRun) {
+    throw contextError(
+      "CONTEXT_QUOTE_REQUIRED",
+      "The current context cannot prove authorization for this charge. Review the price and use a direct Call only with applicable authorization",
+      {
+        action: "review_cost_and_call_direct_with_authorization",
+      },
+    );
+  }
 
+  if (!flags.dryRun) {
+    for (const evidence of catalogEvidence) assertExecutionPolicy(evidence, flags);
+  }
   const executionWarnings = flags.dryRun ? [] : assertExecutionPolicy(selected, flags);
 
   const warnings = [...context.warnings, ...executionWarnings];
@@ -771,6 +918,7 @@ async function executeCall({
     }
   }
   const spinner = flags.json ? { stop() {} } : createSpinner("Calling tool...");
+  const enforceZeroQuote = flags.requireZeroQuote === true || contextMeta != null || publicUpgrade;
 
   let executeStarted = false;
   try {
@@ -800,7 +948,7 @@ async function executeCall({
         liveBudget: "none",
         timeoutMs,
       });
-      const advice = probeExecutionGuidance(quote, { requireQuote: true });
+      const advice = probeExecutionGuidance(quote, { requireQuote: true, requestedToolId: toolId });
       if (advice.action !== "review_and_call" || quote.schema?.valid !== true) {
         const action = advice.action === "review_and_call" ? "correct_parameters" : advice.action;
         throw contextError(
@@ -810,8 +958,10 @@ async function executeCall({
         );
       }
       if (
-        flags.requireZeroQuote &&
-        (!quote.execution_constraints_supported?.includes("require_zero_quote_v1") ||
+        (flags.requireZeroQuote || publicUpgrade) &&
+        (!Array.isArray(quote.execution_constraints_supported) ||
+          !quote.execution_constraints_supported.every((value) => typeof value === "string") ||
+          !quote.execution_constraints_supported.includes("require_zero_quote_v1") ||
           quote.quote?.exact !== true ||
           quote.quote.estimate_credits !== 0)
       ) {
@@ -832,7 +982,7 @@ async function executeCall({
       maxResponseSize: maxSize,
       respondWith: flags.respondWith,
       model: flags.model,
-      requireZeroQuote: flags.requireZeroQuote === true,
+      requireZeroQuote: enforceZeroQuote,
       idempotencyKey: flags.idempotencyKey,
       timeoutMs,
     });
@@ -841,7 +991,7 @@ async function executeCall({
 
     const recovery = returnedCallRecovery(result);
     const parameterGuidance =
-      flags.requireZeroQuote !== true &&
+      !enforceZeroQuote &&
       result?.success === false &&
       result?.error_code === "QVERIS_LOCAL_EMPTY_PATH_PARAMETER" &&
       typeof result.execution_id === "string" &&
@@ -889,6 +1039,9 @@ async function executeCall({
     spinner.stop();
     if (!executeStarted) {
       throw decorateFailure(err, { action: boundaryActionFor(err?.code) ?? "review_preflight" });
+    }
+    if (["PAYMENT_REVIEW_REQUIRED", "PAYMENT_OUTCOME_UNKNOWN", "ZERO_QUOTE_REVIEW_REQUIRED"].includes(err?.code)) {
+      throw decorateFailure(err, { fallbackAvailable: false });
     }
     if (err?.idempotencyKey) {
       err.action = "lookup_execution";

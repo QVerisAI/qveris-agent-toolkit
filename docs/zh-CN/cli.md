@@ -201,6 +201,10 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 `--checks` 支持 `schema`、`quote`、`coverage` 和 `sample`；`--live-budget` 支持 `none`、`metadata` 和 `sampled`。当前契约已实现 schema 和 quote；coverage 与 sample 可能返回 `unknown`。Probe 不执行能力，也不消耗积分。
 
+即使 schema 校验通过，估算或格式错误的报价也不能确定执行预算。Call 前须核对费用和授权；需要硬上限时使用服务端强制执行的预算。
+
+Probe 明确回显不一致的工具身份，或限制、约束字段格式错误时，受守卫调用会停止。未回显工具身份的 Probe 响应仍受支持。
+
 ---
 
 ### `qveris call`
@@ -281,6 +285,12 @@ qveris call --context @context.json --params @params.json
 `--context` 与位置工具 ID、`--discovery-id` 互斥。模板只是选择提示，不是参数、授权、可用性、价格或执行证明。参数必须根据当前用户请求另行传入。
 
 执行 Call 前，CLI 会重新 Discover，并且只使用新的 `search_id`。有准确 tool 的上下文仅用 `tool_id` 作确定性查询；仅含 service 的上下文使用 task/service 意图，只返回刷新后的候选并停止，绝不猜测工具。Discover 若已给出完整参数合同即可完成参数预检；只有必要合同缺失时才 Inspect，只有 schema/参数、权限/价格、显式 `--require-quote`、预算上限或付费风险需要服务器确认时才 Probe。
+
+当前价格未知、预检未确认可执行，或非零报价缺少可验证授权时，上下文调用会停止。核对当前费用后，仅在用户已授权时使用显式直接调用；报价本身不构成授权，也不保证最终扣费。
+
+仅允许免费执行的自动上下文和 init Call 会向服务端发送 `require_zero_quote`。公开发现续接认证时，也要求当前精确零报价及服务端声明支持。该保护取决于所选服务端执行合同；若旧服务端静默忽略该字段，客户端无法证明保护生效。
+
+`init` 流程在 Discover 或 Inspect 报告限制，或价格未知、未明确免费时，也会在调用前停止。显式直接调用前须核对当前合同与费用，并取得用户授权。
 
 过期只会让旧的可用性、价格和权限快照失效；安全任务意图和公开 ID 会被保留并自动刷新。任何已出现但非明确免费或含义不确定的价格信号（包括自然语言 `expected_cost`）都属于付费风险，必须取得结构合法的 credits 报价。Probe 报价不会锁定价格或授权执行，所以在精确 tool Context Call 的执行端点具备服务端预算字段前，`--max-credits` 会被拒绝。缺失副作用或幂等性元数据会产生 warning，并保持付费 Call 严格单次提交；只有明确报告的危险副作用或非幂等执行才要求对应确认参数。Context 校验采用有深度上限的迭代遍历，恶意深层嵌套会得到结构化拒绝，不会耗尽调用栈。
 

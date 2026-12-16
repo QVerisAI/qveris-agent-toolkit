@@ -201,6 +201,10 @@ qveris probe <tool_id|index> --params '{"city":"London"}' --checks schema,quote
 
 `--checks` accepts `schema`, `quote`, `coverage`, and `sample`; `--live-budget` accepts `none`, `metadata`, and `sampled`. The current contract implements schema and quote. Coverage and sample may return `unknown`. Probe does not execute the capability or consume credits.
 
+An estimated or malformed quote does not establish an execution budget, even when schema validation succeeds. Review cost and authorization before Call; use a server-enforced budget when a hard limit is required.
+
+An explicitly inconsistent Probe tool identity or malformed restriction or constraint fields stop guarded execution. Probe responses that omit a tool identity remain supported.
+
 ---
 
 ### `qveris call`
@@ -281,6 +285,12 @@ qveris call --context @context.json --params @params.json
 `--context` is mutually exclusive with a positional tool ID and `--discovery-id`. The template is a selection hint, not parameters, authorization, availability, pricing, or execution proof. Supply parameters separately from the current user request.
 
 Before any Call, the CLI performs a fresh Discover and uses only its new `search_id`. An exact-tool context uses the `tool_id` alone as the deterministic query. A service-only context uses task/service intent, returns refreshed candidates, and stops; it never guesses a tool. A complete Discover schema can complete parameter preflight. Inspect is used only when required contract detail is missing, and Probe only when schema/parameter validation, permission/pricing confirmation, explicit `--require-quote`, a budget cap, or paid risk requires it.
+
+Context calls stop when current pricing is unknown, when preflight does not establish executability, or when a nonzero quote lacks verifiable authorization. Review the current cost and use an explicit direct Call only when the user has authorized it; a quote alone does not grant authorization or guarantee a final charge.
+
+Free-only automatic context and init Calls send `require_zero_quote` to the server. Authenticated continuation from public discovery also requires a current exact zero quote and advertised support. The guarantee depends on the selected server enforcing this contract; a client cannot prove enforcement by an older server that silently ignores the field.
+
+The `init` flow also stops before Call when discovery or inspection reports a restriction, or when pricing is unknown or not clearly free. Review the current contract and cost before an explicitly authorized direct Call.
 
 Expiry invalidates the old availability, price, and permission snapshots, not safe task intent or public IDs; the CLI automatically refreshes instead of terminating. Any present non-free or ambiguous price signal, including human-readable `expected_cost`, is paid risk and requires a structurally valid credits quote. A Probe quote never reserves price or authorizes execution, so `--max-credits` is rejected for exact-tool context calls until their execution route accepts a server-enforced cap. Missing side-effect or idempotency metadata is reported as a warning and keeps a paid Call strict single-submit; only explicitly reported dangerous side effects or non-idempotency require their matching confirmation flags. Context validation uses a bounded iterative traversal, so hostile deep nesting returns a structured rejection instead of exhausting the call stack.
 

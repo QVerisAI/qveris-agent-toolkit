@@ -7,6 +7,70 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("preserves explicit corrective actions within blocked execution envelopes", () => {
+  for (const [next, expected] of [
+    ["confirm_budget", "confirm_budget"],
+    ["recharge", "add_credits"],
+    ["inspect", "inspect"],
+  ]) {
+    const probe = {
+      executable: true,
+      schema: { valid: true },
+      quote: { currency: "credits", estimate_credits: 1, exact: false },
+      execution_restrictions: {
+        callable: false,
+        next_action: next,
+        blocked_actions: ["execute"],
+        allowed_actions: ["discover", "inspect", "probe", next],
+      },
+      recovery: { next_action: next },
+    };
+    assert.equal(probeExecutionGuidance(probe, { requireQuote: true }).action, expected);
+    assert.equal(
+      probeExecutionGuidance(
+        { ...probe, execution_restrictions: { ...probe.execution_restrictions, authentication: "required" } },
+        { requireQuote: true },
+      ).action,
+      "stop_and_review_preflight",
+    );
+  }
+});
+
+test("distinguishes a missing legacy restriction envelope from a partial one", () => {
+  const base = {
+    executable: true,
+    status: 1,
+    schema: { valid: true },
+    quote: { currency: "credits", estimate_credits: 0, exact: true },
+  };
+  assert.equal(probeExecutionGuidance(base, { requireQuote: true }).action, "review_and_call");
+  assert.equal(
+    probeExecutionGuidance({ ...base, execution_restrictions: { next_action: "execute" } }, { requireQuote: true })
+      .reason,
+    "conflicting_or_malformed_probe",
+  );
+});
+
+test("explicit restrictions take priority over budget confirmation", () => {
+  for (const restrictions of [
+    { authentication: "required" },
+    { callable: false },
+    { blocked_actions: ["execute"] },
+    { allowed_actions: ["inspect"] },
+    { eligibility: "required" },
+    { license: "required" },
+    { authentication: "required", next_action: "confirm_budget" },
+  ]) {
+    const probe = {
+      executable: true,
+      schema: { valid: true },
+      execution_restrictions: restrictions,
+      quote: { currency: "credits", estimate_credits: 1, exact: false },
+    };
+    assert.equal(probeExecutionGuidance(probe, { requireQuote: true }).action, "stop_and_review_preflight");
+  }
+});
+
 test("unverified parameters add conditional execution-time context without changing protection", () => {
   for (const extra of [
     {},
@@ -39,6 +103,59 @@ test("unverified parameters add conditional execution-time context without chang
   assert.equal(probeExecutionGuidance(conflict).action, "stop_and_review_preflight");
 });
 
+test("inexact and malformed quotes never make schema-valid preflight ready", () => {
+  const base = { exists: true, status: 1, executable: true, schema: { valid: true } };
+  for (const quote of [
+    { currency: "credits", estimate_credits: 1, exact: false },
+    { currency: "credits", exact: true },
+  ]) {
+    const advice = probeExecutionGuidance({ ...base, quote }, { requireQuote: true });
+    assert.equal(advice.action, "confirm_budget");
+    assert.equal(advice.automatic, false);
+    assert.match(advice.message, /not a spending cap/i);
+  }
+  assert.equal(
+    probeExecutionGuidance(
+      { ...base, quote: { currency: "credits", estimate_credits: 1, exact: true } },
+      { requireQuote: true },
+    ).action,
+    "review_and_call",
+  );
+  assert.equal(probeExecutionGuidance(base).action, "review_and_call");
+  assert.equal(
+    probeExecutionGuidance(
+      { ...base, reason: "insufficient_scope", quote: { currency: "credits", estimate_credits: 1, exact: false } },
+      { requireQuote: true },
+    ).action,
+    "request_qveris_execute_scope",
+  );
+  assert.equal(
+    probeExecutionGuidance(
+      {
+        ...base,
+        execution_restrictions: { callable: false, blocked_actions: ["execute"] },
+        quote: { currency: "credits", estimate_credits: 1, exact: false },
+      },
+      { requireQuote: true },
+    ).action,
+    "stop_and_review_preflight",
+  );
+  for (const extra of [
+    { executable: false },
+    { status: 1002 },
+    { reason: "unknown_failure" },
+    { schema: { valid: true, violations: [{ type: "conflict" }] } },
+  ]) {
+    assert.equal(
+      probeExecutionGuidance(
+        { ...base, ...extra, quote: { currency: "credits", estimate_credits: 1, exact: false } },
+        { requireQuote: true },
+      ).action,
+      "stop_and_review_preflight",
+    );
+  }
+});
+
 test("dynamic quotes are not hard limits and do not trigger repeated Probe advice", () => {
   const advice = probeExecutionGuidance(
     {
@@ -62,7 +179,7 @@ test("reports explicit insufficient balance before generic budget confirmation",
     executable: true,
     status: 1,
     schema: { valid: true },
-    execution_restrictions: { callable: false, blocked_actions: ["execute"], next_action: "recharge" },
+    execution_restrictions: { callable: false, next_action: "recharge" },
     recovery: { next_action: "recharge" },
   };
   assert.equal(probeExecutionGuidance(probe).action, "add_credits");
@@ -242,7 +359,6 @@ test("contradictory and unknown actions stop without replay and transient failur
   for (const extra of [
     { status: 1002 },
     { schema: { valid: true, violations: [{ type: "missing_required" }] } },
-    { execution_restrictions: { callable: false, next_action: "inspect" }, recovery: { next_action: "inspect" } },
     { execution_restrictions: { callable: true, blocked_actions: ["execute"] } },
     { recovery: { next_action: "future_action" } },
     { reason: "future_reason" },
