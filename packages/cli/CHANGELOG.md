@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Display structured billing rates, unit quantities and per-call minimums separately in Discover and Inspect; identify usage-dependent or incomplete pricing without repeating units.
+
 - Reject unsupported exact-tool credit caps before execution and clarify budget guidance.
 
 - Respect explicit preflight budget, credit and execution restrictions before a context Call.

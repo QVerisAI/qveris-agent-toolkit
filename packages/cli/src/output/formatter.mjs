@@ -139,7 +139,14 @@ export function formatInspectResult(tools) {
     lines.push(`  Billing:    ${yellow(billingText || "N/A")}`);
     const expectedCost =
       typeof t.expected_cost === "string" || typeof t.expected_cost === "number" ? String(t.expected_cost).trim() : "";
-    if (expectedCost) lines.push(`  Est. cost:  ${yellow(`${expectedCost} credits`)}`);
+    const hasStructuredBilling =
+      t.billing_rule &&
+      typeof t.billing_rule === "object" &&
+      (t.billing_rule.metering_mode === "custom_usage" || t.billing_rule.metering_mode === "call_count");
+    if (expectedCost && !hasStructuredBilling) {
+      const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(expectedCost);
+      lines.push(`  Est. cost:  ${yellow(numeric ? `${expectedCost} credits` : expectedCost)}`);
+    }
     if (t.has_last_execution) lines.push(`  History:    ${green("\u2713 has execution history")}`);
     if (docsUrl) lines.push(`  Docs:       ${cyan(docsUrl)}`);
 
@@ -369,7 +376,50 @@ function stringifyDesc(desc) {
 }
 
 function formatBillingRuleBrief(rule, legacyCost) {
-  if (rule && typeof rule === "object") {
+  if (rule && typeof rule === "object" && !Array.isArray(rule)) {
+    if (rule.metering_mode === "custom_usage" || rule.metering_mode === "call_count") {
+      const price = rule.price && typeof rule.price === "object" && !Array.isArray(rule.price) ? rule.price : null;
+      const amount = price?.amount_credits;
+      const per = price?.per;
+      const unitCandidate = [rule.billing_unit_label, rule.billing_unit, price?.unit_label, price?.unit].find(
+        (value) => typeof value === "string" && value.trim(),
+      );
+      const unit = unitCandidate?.trim() ?? "";
+      const conflictingUnits =
+        typeof rule.billing_unit === "string" &&
+        typeof price?.unit === "string" &&
+        rule.billing_unit.trim() !== "" &&
+        price.unit.trim() !== "" &&
+        rule.billing_unit.trim().toLowerCase() !== price.unit.trim().toLowerCase();
+      const validRate =
+        typeof amount === "number" &&
+        Number.isFinite(amount) &&
+        amount >= 0 &&
+        typeof per === "number" &&
+        Number.isFinite(per) &&
+        per > 0 &&
+        unit &&
+        !conflictingUnits;
+      const pieces = [validRate ? `${amount} credits / ${per} ${unit}` : "rate unknown"];
+      const minimum = rule.minimum_charge_credits;
+      if (typeof minimum === "number" && Number.isFinite(minimum) && minimum >= 0) {
+        pieces.push(`minimum ${minimum} credits per call`);
+      } else if (rule.metering_mode === "custom_usage" || minimum != null) {
+        pieces.push("minimum per call unknown");
+      }
+      pieces.push(
+        rule.metering_mode === "custom_usage"
+          ? "cost depends on usage; verify current price"
+          : "catalog rate; verify current price",
+      );
+      if (
+        (Array.isArray(rule.price_breakdown) && rule.price_breakdown.length > 0) ||
+        (Array.isArray(rule.pricing_dimensions) && rule.pricing_dimensions.length > 0)
+      ) {
+        pieces.push("additional pricing details may apply");
+      }
+      return pieces.join("; ");
+    }
     if (typeof rule.description === "string" && rule.description.trim()) {
       return rule.description.trim();
     }
