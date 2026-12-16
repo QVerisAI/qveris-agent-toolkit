@@ -34,7 +34,8 @@ export const probeToolSchema = {
       items: { type: 'string', enum: ['schema', 'quote', 'coverage', 'sample'] },
       minItems: 1,
       default: ['schema'],
-      description: 'Probe checks to request. Schema and quote are implemented; coverage and sample may be unknown.',
+      description:
+        'Use schema to validate inputs and quote for pricing. Quote alone and executable=true do not validate inputs. Coverage and sample may be unknown.',
     },
     live_budget: {
       type: 'string',

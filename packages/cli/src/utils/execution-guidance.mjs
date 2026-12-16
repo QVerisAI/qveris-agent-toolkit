@@ -64,21 +64,44 @@ export function catalogExecutionGuidance(tool) {
       "catalog_execution_prohibited",
       "The catalog reports an explicit execution restriction. Do not Call this selection.",
     );
-  if (
+  const executableAdvice = ["execute", "call", "review_and_call"].includes(tool?.execution_guidance?.action);
+  const conflicts =
     r?.callable === false ||
     r?.blocked_actions?.includes?.("execute") ||
-    (r?.next_action && r.next_action !== "execute")
-  ) {
+    (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
+    r?.authentication === "required" ||
+    ["confirm_budget", "authorize", "recharge", "change_execution_context"].includes(r?.next_action) ||
+    r?.eligibility === "required" ||
+    r?.license === "required";
+  if (executableAdvice && conflicts)
     return guidance(
-      "inspect_then_probe_once",
-      "catalog_execution_not_confirmed",
-      "Directory evidence does not confirm execution. Check the current contract and any explicit restriction; use one authenticated Probe if admission, inputs or a quote need confirmation. Stop if still unresolved.",
+      "stop_and_review_preflight",
+      "conflicting_catalog_guidance",
+      "The execution advice conflicts with current restrictions. Resolve the restriction before any Call.",
     );
-  }
   return null;
 }
 
 export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
+  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote });
+  const schema = probe?.schema;
+  const names = schema?.unverified_parameters;
+  if (
+    schema?.valid === true &&
+    (schema.violations == null || (Array.isArray(schema.violations) && schema.violations.length === 0)) &&
+    Array.isArray(names) &&
+    names.length > 0 &&
+    names.every((name) => typeof name === "string" && name.trim())
+  ) {
+    return {
+      ...advice,
+      message: `${advice.message} Structure validation only; the listed parameters remain unverified. Any declared object resolution must complete during execution.`,
+    };
+  }
+  return advice;
+}
+
+function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false } = {}) {
   const r = probe?.execution_restrictions;
   const reason = probe?.reason;
   const auth = AUTH_ACTIONS.get(reason);
@@ -100,9 +123,43 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
     );
+  if (
+    probe?.schema?.valid === false &&
+    (["inspect", "refresh_contract"].includes(probe?.recovery?.next_action) ||
+      [
+        "parameter_contract_unavailable",
+        "invalid_capability",
+        "parameter_contract_conflict",
+        "dictionary_contract_conflict",
+        "dictionary_contract_invalid",
+        "dictionary_contract_unsupported",
+      ].includes(reason) ||
+      (Array.isArray(probe.schema.violations) &&
+        probe.schema.violations.some((v) =>
+          [
+            "parameter_contract_unavailable",
+            "invalid_capability",
+            "parameter_contract_conflict",
+            "dictionary_contract_conflict",
+            "dictionary_contract_invalid",
+            "dictionary_contract_unsupported",
+          ].includes(v?.type),
+        )))
+  )
+    return guidance(
+      "inspect",
+      "contract_refresh_required",
+      "Inspect the current contract. Do not guess input values or execute.",
+    );
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
+  if (actions.includes("recharge"))
+    return guidance(
+      "add_credits",
+      "insufficient_credits",
+      "The current preflight requires additional credits before Call.",
+    );
   if (actions.includes("switch_provider"))
     return guidance(
       "select_allowed_provider",
@@ -120,14 +177,40 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
     return guidance(
       "confirm_budget",
       "quote_or_budget_confirmation_required",
-      "Review a usable current quote and the applicable budget before Call.",
+      "A quote is not a spending cap. If a hard limit applies, stop and use a server-enforced credit budget or a supported zero-quote guard; otherwise review current costs and authorization.",
     );
   const conflicting =
     r?.callable === false ||
     r?.blocked_actions?.includes?.("execute") ||
+    r?.authentication === "required" ||
+    r?.eligibility === "required" ||
+    r?.license === "required" ||
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
     actions.some((action) => action !== "execute");
-  if (probe?.executable === true && !conflicting && !reason)
+  if (
+    probe?.schema == null &&
+    probe?.executable === true &&
+    !reason &&
+    (probe.status === undefined || probe.status === 1) &&
+    !conflicting &&
+    usableQuote &&
+    quote?.exact === true &&
+    r?.callable === true &&
+    r.next_action === "execute"
+  )
+    return guidance(
+      "review_and_call",
+      "schema_not_checked",
+      "Price only; inputs were not checked. If you know the current inputs and cost is authorized, Call directly. Probe schema only if needed.",
+    );
+  if (
+    probe?.executable === true &&
+    (probe.status === undefined || probe.status === 1) &&
+    probe.schema?.valid === true &&
+    !probe.schema.violations?.length &&
+    !conflicting &&
+    !reason
+  )
     return guidance(
       "review_and_call",
       "execution_preflight_ready",
@@ -151,7 +234,13 @@ export function withCatalogExecutionGuidance(response, publicReadOnly) {
         !publicGuidance || tool?.execution_restrictions?.next_action === "switch_provider"
           ? catalogExecutionGuidance(tool)
           : null;
-      return advice ? { ...tool, execution_guidance: advice } : tool;
+      const publicConflict =
+        publicGuidance && ["execute", "call", "review_and_call"].includes(tool?.execution_guidance?.action);
+      return advice
+        ? { ...tool, execution_guidance: advice }
+        : publicConflict
+          ? { ...tool, execution_guidance: publicGuidance }
+          : tool;
     }),
   };
 }
