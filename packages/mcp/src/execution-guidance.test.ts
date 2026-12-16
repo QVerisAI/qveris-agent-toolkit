@@ -5,6 +5,32 @@ import type { QverisClient } from './api/client.js';
 import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
 import type { ProbeResponse } from './types.js';
 
+it.each([
+  ['confirm_budget', 'confirm_budget'],
+  ['recharge', 'add_credits'],
+  ['inspect', 'inspect'],
+] as const)('preserves the explicit %s recovery in a blocked execution envelope', (next, expected) => {
+  const probe = {
+    executable: true,
+    schema: { valid: true },
+    quote: { currency: 'credits', estimate_credits: 1, exact: false },
+    execution_restrictions: {
+      callable: false,
+      next_action: next,
+      blocked_actions: ['execute'],
+      allowed_actions: ['discover', 'inspect', 'probe', next],
+    },
+    recovery: { next_action: next },
+  } as ProbeResponse;
+  expect(probeGuidance(probe, true)).toMatchObject({ action: expected, automatic: false });
+  expect(
+    probeGuidance(
+      { ...probe, execution_restrictions: { ...probe.execution_restrictions!, authentication: 'required' } },
+      true,
+    ).action,
+  ).toBe('stop_and_review_preflight');
+});
+
 it('distinguishes a legacy missing restriction envelope from an incomplete one', () => {
   const base = {
     executable: true,
@@ -91,6 +117,27 @@ it('returns the restriction first through the Probe endpoint', async () => {
   const result = await executeQverisMcpTool(client, 'fixture', 'probe', { tool_id: 'fixture.tool' });
   const body = JSON.parse((result.content[0] as { text: string }).text);
   expect(body.execution_guidance.action).toBe('stop_and_review_preflight');
+});
+
+it('blocks a guarded Call when Probe restrictions are incomplete', async () => {
+  const client = {
+    probeTool: vi.fn().mockResolvedValue({
+      executable: true,
+      schema: { valid: true },
+      execution_constraints_supported: ['require_zero_quote_v1'],
+      execution_restrictions: { next_action: 'execute' },
+      quote: { currency: 'credits', estimate_credits: 0, exact: true },
+    }),
+    executeTool: vi.fn(),
+  } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+    tool_id: 'fixture.tool',
+    search_id: 'fixture',
+    params_to_tool: {},
+    require_zero_quote: true,
+  });
+  expect(result.isError).toBe(true);
+  expect(client.executeTool).not.toHaveBeenCalled();
 });
 
 it.each([
