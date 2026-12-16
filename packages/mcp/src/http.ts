@@ -634,16 +634,8 @@ export async function startHttpServer(
     }
   };
 
-  const activeSockets = new Map<Socket, number>();
+  const acceptedSockets = new Set<Socket>();
   const httpServer = createServer((req, res) => {
-    const socket = req.socket;
-    activeSockets.set(socket, (activeSockets.get(socket) ?? 0) + 1);
-    res.once('close', () => {
-      if (!activeSockets.has(socket)) return;
-      const count = (activeSockets.get(socket) ?? 1) - 1;
-      activeSockets.set(socket, count);
-      if (draining && count === 0) socket.destroy();
-    });
     const pending = handler(req, res);
     // Standalone GET SSE is closed only after accepted operations finish.
     if (req.method !== 'GET') {
@@ -655,8 +647,8 @@ export async function startHttpServer(
     }
   });
   httpServer.on('connection', (socket) => {
-    activeSockets.set(socket, 0);
-    socket.once('close', () => activeSockets.delete(socket));
+    acceptedSockets.add(socket);
+    socket.once('close', () => acceptedSockets.delete(socket));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -705,7 +697,10 @@ export async function startHttpServer(
       await Promise.all([...servers].map(waitForOperations));
       const listenerClosed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
       httpServer.closeIdleConnections?.();
-      for (const [socket, count] of activeSockets) if (count === 0) socket.destroy();
+      // An embedding dispatcher may own other requests on this listener. Only
+      // close sockets that never received any bytes; the HTTP server itself
+      // identifies idle HTTP connections without interrupting other handlers.
+      for (const socket of acceptedSockets) if (socket.bytesRead === 0) socket.destroy();
       for (const transport of transports.values()) await transport.close();
       httpServer.closeIdleConnections?.();
       transports.clear();
