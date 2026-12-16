@@ -28,6 +28,12 @@ const modal = {
 };
 const cases = [
   ['modal confirmed', modal, 'review_billing'],
+  ['modal balance conflict', { ...modal, data: { ...modal.data, remaining_credits: 42 } }, 'lookup_execution'],
+  [
+    'modal distinct amount meanings',
+    { ...modal, data: { ...modal.data, requested_credits: 1, shortfall_credits: 1 } },
+    'review_billing',
+  ],
   ['modal fixture code', { ...modal, status_code: 500 }, 'review_billing'],
   [
     'legacy missing top evidence',
