@@ -777,3 +777,42 @@ describe('direct resource admission and receipts', () => {
     await peer.close();
   });
 });
+
+describe('combined Probe identity boundary', () => {
+  it('does not execute when preflight echoes another tool identity', async () => {
+    const client = fake();
+    client.probeTool.mockResolvedValue({ ...probe(), tool_id: 'different.resource.v1' });
+    const result = await action(client).invoke(args);
+    expect(result.isError).toBe(true);
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+});
+
+describe('matched and refreshed Probe identity', () => {
+  it('keeps matching zero-quote identity usable with approval and a server constraint', async () => {
+    const client = fake();
+    client.probeTool.mockResolvedValue({ ...probe(), tool_id: contract.tool_id });
+    const result = await action(client).invoke(args);
+    expect(result.structuredContent?.status).toBe('completed');
+    expect(client.executeTool).toHaveBeenCalledOnce();
+    expect(client.executeTool.mock.calls[0][1]).toMatchObject({ require_zero_quote: true });
+  });
+  it('rejects a changed identity during the post-approval quote recheck', async () => {
+    const client = unlimitedClient();
+    const current = await client.probeTool();
+    client.probeTool.mockClear();
+    client.probeTool.mockResolvedValueOnce({ ...current, tool_id: contract.tool_id });
+    client.probeTool.mockResolvedValueOnce({ ...current, tool_id: 'different.resource.v1' });
+    const direct = createDirectResource(
+      contract,
+      client as unknown as QverisClient,
+      's',
+      'append',
+      true,
+      'approved-unlimited',
+    );
+    const result = await direct.invoke(args, async () => true);
+    expect(result.structuredContent?.reason).toBe('contract_or_price_changed');
+    expect(client.executeTool).not.toHaveBeenCalled();
+  });
+});

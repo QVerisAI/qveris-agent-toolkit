@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject preflight responses for a different tool in the opt-in direct-resource host, including the post-approval quote recheck.
+
+
 ### Added
 
 - Add an opt-in local experimental entrypoint for configured, bounded data retrieval with explicit host authorization and server-enforced zero-credit admission.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { QverisClient } from '../api/client.js';
-import type { BillingRule, ExecutionRestrictions } from '../types.js';
+import type { BillingRule, ExecutionRestrictions, ProbeResponse } from '../types.js';
 import { probeGuidance, isPublicContext, prohibited } from '../execution-guidance.js';
 
 const field = z
@@ -89,6 +89,12 @@ function matchesType(value: unknown, type: string): boolean {
     value.every((item) => matchesType(item, 'string')) &&
     new Set(value).size === value.length
   );
+}
+
+// Legacy preflight may omit tool_id; an explicit echo must identify this resource.
+function probeMatchesTool(probe: ProbeResponse, toolId: string): boolean {
+  const echoedToolId = (probe as ProbeResponse & { tool_id?: unknown }).tool_id;
+  return echoedToolId == null || echoedToolId === toolId;
 }
 
 function licenseKnown(restrictions: ExecutionRestrictions | undefined): boolean {
@@ -319,6 +325,7 @@ export function createDirectResource(
       }
       if (
         probe.verification_status !== 'verified' ||
+        !probeMatchesTool(probe, contract.tool_id) ||
         probeGuidance(probe, true).action !== 'review_and_call' ||
         probe.execution_restrictions?.callable !== true ||
         probe.execution_restrictions.authentication !== 'ready' ||
@@ -399,6 +406,7 @@ export function createDirectResource(
         });
         if (
           recheck.verification_status !== 'verified' ||
+          !probeMatchesTool(recheck, contract.tool_id) ||
           probeGuidance(recheck, true).action !== 'review_and_call' ||
           !licenseKnown(recheck.execution_restrictions) ||
           recheck.schema?.valid !== true ||
