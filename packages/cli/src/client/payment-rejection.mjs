@@ -29,6 +29,12 @@ export function isPreDispatchPaymentRejection(d) {
     )
       return false;
     const nested = d.data;
+    if (
+      nested.remaining_credits !== undefined &&
+      d.remaining_credits !== undefined &&
+      nested.remaining_credits !== d.remaining_credits
+    )
+      return false;
     const modalFields = new Set([
       "reason",
       "outcome_certainty",
