@@ -60,6 +60,7 @@ import type { ApiError, NextAction } from './types.js';
 import { isPublicContext, probeGuidance, publicGuidance, withCatalogGuidance } from './execution-guidance.js';
 import { TOOL_OUTPUT_SCHEMAS } from './output-schemas.js';
 import { z } from 'zod/v4';
+import { isPreDispatchPaymentRejection } from './payment-rejection.js';
 
 // ============================================================================
 // Server Configuration
@@ -709,6 +710,39 @@ export async function executeQverisMcpTool(
           execution_id: details.execution_id,
           next_action: requiredAction('review_quote'),
         };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
+      if (name === 'call' && error === executeRequestError && error.status === 402) {
+        const executionId = executionIdFrom(error.details);
+        const confirmed =
+          isPreDispatchPaymentRejection(error.details) &&
+          error.recovery == null &&
+          (error.next_action == null || error.next_action.action === 'review_billing');
+        const result = confirmed
+          ? {
+              status: 402,
+              error: 'Call was not dispatched. Review your balance and billing.',
+              dispatch: false,
+              outcome_certainty: 'not_executed',
+              next_action: requiredAction('review_billing'),
+            }
+          : {
+              status: 402,
+              error: 'Execution outcome requires review.',
+              ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
+              ...(!error.idempotency_key && executionId && { execution_id: executionId }),
+              next_action: error.idempotency_key
+                ? requiredAction('lookup_execution')
+                : executionId
+                  ? {
+                      action: 'reconcile_settlement',
+                      automatic: false,
+                      requires_user: false,
+                      missing_fields: [],
+                      reason: 'call_outcome_may_be_unknown',
+                    }
+                  : requiredAction('review_settlement'),
+            };
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
       const result = {
