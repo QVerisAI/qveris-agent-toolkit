@@ -707,6 +707,9 @@ describe('MCP public tool interface', () => {
     };
     const cases = [
       { label: 'complete', changes: {}, action: 'review_quote' },
+      { label: 'API key metadata', changes: { execution_time: 0.01, remaining_credits: 12 }, action: 'review_quote' },
+      { label: 'invalid time', changes: { execution_time: 'wrong' }, action: 'lookup_execution' },
+      { label: 'invalid balance', changes: { remaining_credits: { value: 12 } }, action: 'lookup_execution' },
       { label: 'missing reason', changes: { reason_code: undefined }, action: 'lookup_execution' },
       { label: 'dispatched', changes: { dispatch: true }, action: 'lookup_execution' },
       { label: 'unknown outcome', changes: { outcome_certainty: 'unknown' }, action: 'lookup_execution' },
@@ -797,6 +800,8 @@ describe('MCP public tool interface', () => {
             next_action: 'review_quote',
             execution_id: 'fixture-id',
             result: { data: {} },
+            execution_time: 0.01,
+            remaining_credits: 12,
           }),
           { status: 409 },
         );

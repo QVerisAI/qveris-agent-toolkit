@@ -681,6 +681,12 @@ export async function executeQverisMcpTool(
         (error.next_action == null || error.next_action.action === 'review_quote') &&
         details.execution_status == null &&
         details.settlement_status == null &&
+        (details.execution_time == null ||
+          (typeof details.execution_time === 'number' &&
+            Number.isFinite(details.execution_time) &&
+            details.execution_time >= 0)) &&
+        (details.remaining_credits == null ||
+          (typeof details.remaining_credits === 'number' && Number.isFinite(details.remaining_credits))) &&
         Object.keys(details).every((key) =>
           [
             'success',
@@ -693,6 +699,8 @@ export async function executeQverisMcpTool(
             'execution_id',
             'result',
             'error_message',
+            'execution_time',
+            'remaining_credits',
           ].includes(key),
         ) &&
         (details.result == null ||
