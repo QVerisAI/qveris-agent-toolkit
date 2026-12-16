@@ -345,6 +345,11 @@ test("guarded CLI Call recognizes only consistent zero-quote execute rejections"
           assert.equal(error.dispatch, false);
           assert.equal(error.retryable, false);
           assert.ok(!JSON.stringify(error).includes("private upstream text"));
+        } else if (guarded) {
+          assert.ok(!JSON.stringify(error).includes("private upstream text"));
+          assert.ok(!JSON.stringify(error).includes("remaining_credits"));
+          assert.ok(!JSON.stringify(error).includes("execution_time"));
+          assert.equal(error.dispatch, undefined);
         }
         return true;
       },

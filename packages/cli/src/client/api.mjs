@@ -455,6 +455,15 @@ export async function callTool({
       safe.nextAction = { action: "review_quote", automatic: false, requires_user: true, missing_fields: [] };
       throw safe;
     }
+    if (requireZeroQuote === true && error?.status === 409) {
+      const safe = new CliError("EXECUTION_OUTCOME_UNKNOWN", "Execution outcome requires review.");
+      safe.status = 409;
+      safe.retryable = false;
+      safe.action = "lookup_execution";
+      safe.nextAction = { action: "lookup_execution", automatic: false, requires_user: true, missing_fields: [] };
+      safe.idempotencyKey = idempotencyKey;
+      throw safe;
+    }
     if (error && typeof error === "object" && error.status === 402) {
       const confirmed =
         isPreDispatchPaymentRejection(error.responseData) && error.recovery == null && error.nextAction == null;
