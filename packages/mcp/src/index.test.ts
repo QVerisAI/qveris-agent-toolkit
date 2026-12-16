@@ -659,6 +659,32 @@ describe('MCP public tool interface', () => {
     });
   });
 
+  it('does not add local parameter guidance to a zero-quote guarded Call', async () => {
+    const client = {
+      probeTool: vi.fn().mockResolvedValue({
+        executable: true,
+        execution_constraints_supported: ['require_zero_quote_v1'],
+        schema: { valid: true },
+        quote: { exact: true, estimate_credits: 0, currency: 'credits' },
+      }),
+      executeTool: vi.fn().mockResolvedValue({
+        success: false,
+        execution_id: 'fixture-execution',
+        error_code: 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER',
+      }),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: {},
+      require_zero_quote: true,
+    });
+    const data = payload(result);
+    expect(data.parameter_guidance).toBeUndefined();
+    expect(data.next_action.action).toBe('reconcile_settlement');
+    expect(client.executeTool).toHaveBeenCalledOnce();
+  });
+
   it.each([
     {
       name: 'failed response with an execution ID',
@@ -703,6 +729,100 @@ describe('MCP public tool interface', () => {
       requires_user: requiresUser,
       reason,
     });
+  });
+  it.each([
+    { name: 'trusted top-level failure', extra: {}, flags: {}, hint: true, action: 'reconcile_settlement' },
+    { name: 'success', extra: { success: true }, flags: {}, hint: false, action: 'none' },
+    { name: 'missing ID', extra: { execution_id: '' }, flags: {}, hint: false, action: 'review_settlement' },
+    { name: 'blank ID', extra: { execution_id: '  ' }, flags: {}, hint: false, action: 'review_settlement' },
+    {
+      name: 'nested code',
+      extra: { error_code: null, result: { error_code: 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER' } },
+      flags: {},
+      hint: false,
+      action: 'reconcile_settlement',
+    },
+    {
+      name: 'manual review',
+      extra: { settlement_review: { reason_code: 'review_required' } },
+      flags: {},
+      hint: false,
+      action: 'manual_settlement_review',
+    },
+    {
+      name: 'upstream recovery conflict',
+      extra: { next_action: { action: 'request_permission' } },
+      flags: {},
+      hint: false,
+      action: 'reconcile_settlement',
+    },
+    {
+      name: 'upstream recovery object',
+      extra: { recovery: { action: 'lookup_execution' } },
+      flags: {},
+      hint: false,
+      action: 'reconcile_settlement',
+    },
+  ])('limits local parameter guidance for $name', async ({ extra, flags, hint, action }) => {
+    const client = {
+      executeTool: vi.fn().mockResolvedValue({
+        success: false,
+        execution_id: '00000000-0000-4000-8000-000000000052',
+        error_code: 'QVERIS_LOCAL_EMPTY_PATH_PARAMETER',
+        ...extra,
+      }),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: { field: '' },
+      ...flags,
+    });
+    const data = payload(result);
+    expect(data.next_action.action).toBe(action);
+    expect(data.next_action.automatic).toBe(false);
+    expect(result.structuredContent).toEqual(data);
+    expect(Boolean(data.parameter_guidance)).toBe(hint);
+    if (hint) expect(data.parameter_guidance).toMatch(/parameters.*example/i);
+    expect(client.executeTool).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      name: 'nested provider-shaped error',
+      extra: { result: { error_type: 'invalid_params', error_details: { provider_dispatched: false } }, cost: 0 },
+      expected: 'reconcile_settlement',
+    },
+    { name: 'message alone', extra: { error_message: 'invalid parameters' }, expected: 'reconcile_settlement' },
+    { name: 'uncontracted top-level code', extra: { error_code: 'invalid_params' }, expected: 'reconcile_settlement' },
+    {
+      name: 'unknown outcome',
+      extra: { execution_id: null, result: { error_type: 'invalid_params' } },
+      expected: 'review_settlement',
+    },
+    {
+      name: 'manual review wins',
+      extra: { result: { error_type: 'invalid_params' }, settlement_review: { reason_code: 'review_required' } },
+      expected: 'manual_settlement_review',
+    },
+  ])('does not infer safe parameter recovery from $name', async ({ extra, expected }) => {
+    const client = {
+      executeTool: vi.fn().mockResolvedValue({ success: false, execution_id: 'fixture-execution', ...extra }),
+      getUsageHistory: vi.fn(),
+      getCreditsLedger: vi.fn(),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+      tool_id: 'fixture.tool',
+      search_id: 'fixture-search',
+      params_to_tool: { field: '' },
+    });
+    const data = payload(result);
+    expect(result.isError).toBe(true);
+    expect(data.next_action.action).toBe(expected);
+    expect(data.next_action.automatic).toBe(false);
+    expect(client.executeTool).toHaveBeenCalledOnce();
+    expect(client.getUsageHistory).not.toHaveBeenCalled();
+    expect(client.getCreditsLedger).not.toHaveBeenCalled();
   });
 });
 

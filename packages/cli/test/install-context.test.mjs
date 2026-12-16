@@ -235,6 +235,90 @@ test("v1 parser rejects deeply nested untrusted fields without exhausting the st
   }
 });
 
+test("schema Probe recharge blocks execution even when validation succeeds", async () => {
+  await withMockFetch(
+    (request) => {
+      if (request.url.pathname.endsWith("/search") || request.url.pathname.endsWith("/tools/by-ids")) {
+        return response({ search_id: "fresh-search", results: [{ tool_id: "provider.company.lookup.v1" }] });
+      }
+      if (request.url.pathname.endsWith("/tools/probe")) {
+        return response({
+          exists: true,
+          status: 1,
+          executable: true,
+          schema: { valid: true },
+          execution_restrictions: {
+            callable: false,
+            allowed_actions: ["recharge"],
+            blocked_actions: ["execute"],
+            next_action: "recharge",
+          },
+          recovery: { next_action: "recharge" },
+        });
+      }
+      if (request.url.pathname.endsWith("/tools/execute"))
+        return response({ execution_id: "exec-fixture", success: true });
+      throw new Error(`Unexpected path ${request.url.pathname}`);
+    },
+    async (requests) => {
+      await assert.rejects(
+        runCall(undefined, {
+          apiKey: TEST_API_KEY,
+          baseUrl: "https://unit.test/api/v1",
+          context: liveContext(),
+          params: "{}",
+          json: true,
+        }),
+        (error) => error instanceof CliError && error.action === "add_credits",
+      );
+      assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+    },
+  );
+});
+
+for (const [action, expected] of [
+  ["confirm_budget", "confirm_budget"],
+  ["authorize", "stop_and_review_preflight"],
+]) {
+  test(`schema Probe ${action} does not dispatch without independent authorization`, async () => {
+    await withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/search") || request.url.pathname.endsWith("/tools/by-ids"))
+          return response({ search_id: "fresh-search", results: [{ tool_id: "provider.company.lookup.v1" }] });
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            exists: true,
+            status: 1,
+            executable: true,
+            schema: { valid: true },
+            execution_restrictions: {
+              callable: action === "authorize",
+              blocked_actions: action === "authorize" ? [] : ["execute"],
+              next_action: action,
+            },
+            recovery: { next_action: action },
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`Unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall(undefined, {
+            apiKey: TEST_API_KEY,
+            baseUrl: "https://unit.test/api/v1",
+            context: liveContext(),
+            params: "{}",
+            json: true,
+          }),
+          (error) => error instanceof CliError && error.action === expected,
+        );
+        assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+      },
+    );
+  });
+}
+
 test("context call tolerates absent execution-safety metadata and remains single-submit", async () => {
   await withMockFetch(
     (request) => {
