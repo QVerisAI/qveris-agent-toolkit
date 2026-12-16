@@ -720,6 +720,23 @@ export async function executeQverisMcpTool(
         };
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
       }
+      if (
+        name === 'call' &&
+        isRecord(args) &&
+        args.require_zero_quote === true &&
+        error === executeRequestError &&
+        error.status === 409
+      ) {
+        const key =
+          typeof error.idempotency_key === 'string' && error.idempotency_key.trim() ? error.idempotency_key : undefined;
+        const result = {
+          status: 409,
+          error: 'Execution outcome requires review.',
+          ...(key && { idempotency_key: key }),
+          next_action: requiredAction(key ? 'lookup_execution' : 'review_settlement'),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
       if (name === 'call' && error === executeRequestError && error.status === 402) {
         const executionId = executionIdFrom(error.details);
         const confirmed =

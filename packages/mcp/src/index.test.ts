@@ -742,6 +742,12 @@ describe('MCP public tool interface', () => {
       if (test.action === 'review_quote') {
         expect(payload(result)).toMatchObject({ dispatch: false, outcome_certainty: 'not_executed', retryable: false });
         expect(JSON.stringify(result)).not.toContain('private');
+      } else {
+        expect(JSON.stringify(result), test.label).not.toMatch(
+          /private|remaining_credits|execution_time|dispatch|outcome_certainty/,
+        );
+        expect(payload(result).idempotency_key, test.label).toBe('fixture-key');
+        expect(payload(result).next_action.automatic, test.label).toBe(false);
       }
     }
     const client = {
