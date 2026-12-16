@@ -416,7 +416,7 @@ export async function callTool({
       details.retryable === false &&
       details.next_action === "review_quote" &&
       typeof details.execution_id === "string" &&
-      details.execution_id.trim().length > 0 &&
+      /^[A-Za-z0-9_-]{1,128}$/.test(details.execution_id) &&
       error.recovery == null &&
       error.nextAction == null &&
       (details.execution_time == null ||

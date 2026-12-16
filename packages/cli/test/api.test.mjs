@@ -314,6 +314,12 @@ test("guarded CLI Call recognizes only consistent zero-quote execute rejections"
   };
   for (const [changes, guarded, expected] of [
     [{}, true, "review_quote"],
+    [{ remaining_credits: -5 }, true, "review_quote"],
+    [{ remaining_credits: null }, true, "review_quote"],
+    [{ execution_id: "id with space" }, true, "lookup_execution"],
+    [{ execution_id: "x".repeat(129) }, true, "lookup_execution"],
+    [{ execution_time: -1 }, true, "lookup_execution"],
+    [{ remaining_credits: "150" }, true, "lookup_execution"],
     [{ dispatch: true }, true, "lookup_execution"],
     [{ result: { data: { value: 1 } } }, true, "lookup_execution"],
     [{ remaining_credits: {} }, true, "lookup_execution"],
