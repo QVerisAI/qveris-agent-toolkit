@@ -16,6 +16,7 @@ const INTERVENTION_ACTIONS = {
   refresh_quote_or_change_budget_policy: 'quote',
   request_permission: 'permission',
   add_credits: 'credits',
+  review_billing: 'credits',
 };
 
 function jsonResponse(body, status = 200) {
@@ -79,7 +80,8 @@ function handlerFor(testCase) {
     if (path.endsWith('/tools/probe')) return jsonResponse({ schema: { valid: true } });
     if (path.endsWith('/tools/execute')) {
       if (request.body?.require_zero_quote !== true) throw new Error('Fixture execution requires the zero-quote guard');
-      if (scenario === 'balance') return jsonResponse({ message: 'balance too low' }, 402);
+      if (scenario === 'balance') return jsonResponse({ execution_id: 'exec-balance', success: false,
+        error_code: 'insufficient_credits', dispatch: false, outcome_certainty: 'not_executed' }, 402);
       if (scenario === 'upstream') return jsonResponse({ execution_id: 'exec-upstream', success: false });
       if (scenario === 'settlement') {
         return jsonResponse({ message: 'gateway timed out', execution_id: 'exec-pending' }, 504);
@@ -119,7 +121,7 @@ function classify(error, output) {
     return 'unknown_settlement';
   }
   if (
-    ['AUTH_INVALID_KEY', 'PERMISSION_DENIED', 'CREDITS_INSUFFICIENT', 'CONTEXT_QUOTE_REQUIRED'].includes(error?.code)
+    ['AUTH_INVALID_KEY', 'PERMISSION_DENIED', 'CREDITS_INSUFFICIENT', 'PAYMENT_REVIEW_REQUIRED', 'CONTEXT_QUOTE_REQUIRED'].includes(error?.code)
   ) {
     return 'blocked';
   }

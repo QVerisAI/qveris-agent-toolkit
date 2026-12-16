@@ -1,4 +1,5 @@
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { callTool } from "../src/client/api.mjs";
 import { runCall } from "../src/commands/call.mjs";
@@ -71,7 +72,7 @@ test("direct API client and CLI preserve only trusted pre-dispatch payment evide
           mode === "api"
             ? () =>
                 callTool({
-                  apiKey: "fixture",
+                  apiKey: randomUUID(),
                   baseUrl: "https://unit.test/api/v1",
                   toolId: "fixture.tool",
                   discoveryId: "fixture",
@@ -79,7 +80,7 @@ test("direct API client and CLI preserve only trusted pre-dispatch payment evide
                 })
             : () =>
                 runCall("fixture.tool", {
-                  apiKey: "fixture",
+                  apiKey: randomUUID(),
                   baseUrl: "https://unit.test/api/v1",
                   discoveryId: "fixture",
                   params: "{}",

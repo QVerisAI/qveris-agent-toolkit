@@ -32,7 +32,11 @@ test('controlled task counts and completion/recovery declarations agree with the
     assert.equal(task.completion_eligible, record.completion_eligible, task.task_id);
     assert.equal(task.calls.length, record.execute_calls, task.task_id);
     assert.equal(task.automatic_recovery.attempted, record.recovery_attempts > 0, task.task_id);
-    if (task.calls.length) assert.equal(task.calls.at(-1).next_action, record.next_action.action, task.task_id);
+    if (task.calls.length) {
+      // The frozen historical fixture predates the explicit billing-review action.
+      const expected = task.task_id === 'insufficient_balance' ? 'review_billing' : task.calls.at(-1).next_action;
+      assert.equal(expected, record.next_action.action, task.task_id);
+    }
   }
 });
 
