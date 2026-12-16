@@ -6,8 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject preflight responses for a different tool in the opt-in direct-resource host, including the post-approval quote recheck.
+
+
 ### Added
 
+- Add an opt-in local experimental entrypoint for configured, bounded data retrieval with explicit host authorization and server-enforced zero-credit admission.
+
+- Keep uncapped approval exercises from dispatching a call until an enforceable server-side price constraint is available.
 - Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.
 
 - Add parameter guidance for a specific trusted local path-parameter failure while retaining settlement recovery.

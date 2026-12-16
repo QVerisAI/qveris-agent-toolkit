@@ -58,6 +58,7 @@ import { creditsLedgerSchema, executeCreditsLedger, type CreditsLedgerInput } fr
 import { executeLookupExecution, lookupExecutionSchema, type LookupExecutionInput } from './tools/lookup-execution.js';
 import type { ApiError, NextAction } from './types.js';
 import { isPublicContext, probeGuidance, publicGuidance, withCatalogGuidance } from './execution-guidance.js';
+import type { createDirectResource } from './experimental/direct-resource.js';
 import { TOOL_OUTPUT_SCHEMAS } from './output-schemas.js';
 import { z } from 'zod/v4';
 
@@ -179,6 +180,10 @@ const CALL_TOOL_DESCRIPTION =
  */
 export interface QverisServerOptions {
   includeDeprecatedAliases?: boolean;
+  /** Explicit opt-in by an embedding host; the default server never adds this tool. */
+  directResource?: ReturnType<typeof createDirectResource>;
+  /** Experimental hosts may deny generic execution while retaining its tool definition. */
+  blockGenericCalls?: boolean;
   /** Largest combined number of array elements and object keys accepted in one tool call (default: 10,000). */
   maxToolInputElements?: number;
 }
@@ -758,7 +763,47 @@ export function createQverisServer(
   // Register aliases too, since stale clients may still invoke names hidden from discovery.
   for (const { name, description } of listQverisMcpTools()) {
     mcpServer.registerTool(name, { description, inputSchema: z.object({}).catchall(z.unknown()) }, async (args) =>
-      trackOperation(server, () => executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall)),
+      options.blockGenericCalls && (name === 'call' || name === 'execute_tool')
+        ? {
+            isError: true,
+            content: [{ type: 'text', text: 'Generic execution is disabled in this experimental host.' }],
+          }
+        : trackOperation(server, () =>
+            executeQverisMcpTool(client, defaultSessionId, name, args, undefined, confirmCall),
+          ),
+    );
+  }
+
+  if (options.directResource) {
+    const direct = options.directResource;
+    if (listQverisMcpTools().some((tool) => tool.name === direct.definition.name))
+      throw new Error('Direct tool name conflicts with an existing tool');
+    mcpServer.registerTool(
+      direct.definition.name,
+      { description: direct.definition.description, inputSchema: z.object({}).catchall(z.unknown()) },
+      async (args) =>
+        trackOperation(server, () =>
+          direct.invoke(args, async ({ mode, resourceLabel, parameters, unitPrice, totalPrice }) => {
+            if (!server.getClientCapabilities()?.elicitation?.form) return false;
+            try {
+              const answer = await server.elicitInput({
+                mode: 'form',
+                message:
+                  mode === 'guarded-zero'
+                    ? `Approve one request to ${resourceLabel}? Parameters: ${JSON.stringify(parameters)}. The exact current quote is 0 credits; execution requires the server's zero-quote guard.`
+                    : `Approval exercise only; no uncapped call will be sent. Resource: ${resourceLabel}; parameters: ${JSON.stringify(parameters)}. Exact current price: ${unitPrice} credits per call; quoted total: ${totalPrice} credits. No server-enforced price cap applies; the final charge may change.`,
+                requestedSchema: {
+                  type: 'object',
+                  properties: { confirm: { type: 'boolean', title: 'Approve this single call?' } },
+                  required: ['confirm'],
+                },
+              });
+              return answer.action === 'accept' && answer.content?.confirm === true;
+            } catch {
+              return false;
+            }
+          }),
+        ),
     );
   }
 
@@ -766,7 +811,9 @@ export function createQverisServer(
   // retaining server-side alias resolution for already-configured clients.
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return {
-      tools: listQverisMcpTools(options),
+      tools: options.directResource
+        ? [...listQverisMcpTools(options), options.directResource.definition]
+        : listQverisMcpTools(options),
     };
   });
 
