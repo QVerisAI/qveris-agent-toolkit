@@ -7,6 +7,41 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("distinguishes a missing legacy restriction envelope from a partial one", () => {
+  const base = {
+    executable: true,
+    status: 1,
+    schema: { valid: true },
+    quote: { currency: "credits", estimate_credits: 0, exact: true },
+  };
+  assert.equal(probeExecutionGuidance(base, { requireQuote: true }).action, "review_and_call");
+  assert.equal(
+    probeExecutionGuidance({ ...base, execution_restrictions: { next_action: "execute" } }, { requireQuote: true })
+      .reason,
+    "conflicting_or_malformed_probe",
+  );
+});
+
+test("explicit restrictions take priority over budget confirmation", () => {
+  for (const restrictions of [
+    { authentication: "required" },
+    { callable: false },
+    { blocked_actions: ["execute"] },
+    { allowed_actions: ["inspect"] },
+    { eligibility: "required" },
+    { license: "required" },
+    { authentication: "required", next_action: "confirm_budget" },
+  ]) {
+    const probe = {
+      executable: true,
+      schema: { valid: true },
+      execution_restrictions: restrictions,
+      quote: { currency: "credits", estimate_credits: 1, exact: false },
+    };
+    assert.equal(probeExecutionGuidance(probe, { requireQuote: true }).action, "stop_and_review_preflight");
+  }
+});
+
 test("unverified parameters add conditional execution-time context without changing protection", () => {
   for (const extra of [
     {},
@@ -115,7 +150,7 @@ test("reports explicit insufficient balance before generic budget confirmation",
     executable: true,
     status: 1,
     schema: { valid: true },
-    execution_restrictions: { callable: false, blocked_actions: ["execute"], next_action: "recharge" },
+    execution_restrictions: { callable: false, next_action: "recharge" },
     recovery: { next_action: "recharge" },
   };
   assert.equal(probeExecutionGuidance(probe).action, "add_credits");

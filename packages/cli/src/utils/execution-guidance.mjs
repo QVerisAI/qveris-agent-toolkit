@@ -143,7 +143,10 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
     );
-  if (hasInvalidExecutionEvidence(probe, requestedToolId))
+  if (
+    hasInvalidExecutionEvidence(probe, requestedToolId) ||
+    (r !== undefined && (r === null || typeof r !== "object" || Array.isArray(r) || typeof r.callable !== "boolean"))
+  )
     return guidance(
       "stop_and_review_preflight",
       "conflicting_or_malformed_probe",
@@ -180,6 +183,21 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
+  if (
+    r?.authentication === "required" ||
+    r?.eligibility === "required" ||
+    r?.license === "required" ||
+    actions.includes("authorize") ||
+    r?.blocked_actions?.includes?.("execute") ||
+    (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
+    (!actions.includes("recharge") &&
+      ((r?.callable === false && r?.next_action !== "confirm_budget") || probe?.executable === false))
+  )
+    return guidance(
+      "stop_and_review_preflight",
+      "execution_restriction_requires_review",
+      "Resolve the current execution or authorization restriction before reviewing the budget or making a Call.",
+    );
   if (actions.includes("recharge"))
     return guidance(
       "add_credits",
