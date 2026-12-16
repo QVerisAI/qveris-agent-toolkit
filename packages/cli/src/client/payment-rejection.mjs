@@ -12,8 +12,59 @@ export function isPreDispatchPaymentRejection(d) {
     "outcome_certainty",
     "execution_time",
     "remaining_credits",
+    "status",
+    "status_code",
+    "message",
+    "data",
   ]);
   if (!Object.keys(d).every((key) => allowed.has(key))) return false;
+  if (d.data !== undefined) {
+    if (
+      d.error_code !== "insufficient_credits" ||
+      d.status !== "failure" ||
+      (d.status_code !== -1 && d.status_code !== 500) ||
+      !d.data ||
+      typeof d.data !== "object" ||
+      Array.isArray(d.data)
+    )
+      return false;
+    const nested = d.data;
+    const modalFields = new Set([
+      "reason",
+      "outcome_certainty",
+      "guidance",
+      "guidance_key",
+      "guidance_params",
+      "prompt_variant",
+      "remaining_credits",
+      "requested_credits",
+      "shortfall_credits",
+      "recommended_topup_credits",
+      "recommended_topup_amount_cents",
+      "recommended_topup_amount_display",
+      "recommended_topup_currency",
+      "has_saved_payment_method",
+      "auto_recharge_eligible",
+    ]);
+    if (
+      !Object.keys(nested).every((key) => modalFields.has(key)) ||
+      nested.reason !== "insufficient_credits" ||
+      nested.outcome_certainty !== "not_executed" ||
+      (nested.prompt_variant !== undefined && nested.prompt_variant !== "insufficient_credits")
+    )
+      return false;
+    if (
+      nested.guidance_params !== undefined &&
+      (!nested.guidance_params ||
+        typeof nested.guidance_params !== "object" ||
+        Array.isArray(nested.guidance_params) ||
+        Object.keys(nested.guidance_params).length !== 0)
+    )
+      return false;
+    for (const [key, value] of Object.entries(nested)) {
+      if (key !== "guidance_params" && value !== null && typeof value === "object") return false;
+    }
+  } else if (d.status !== undefined || d.status_code !== undefined || d.message !== undefined) return false;
   if (
     d.success !== false ||
     d.dispatch !== false ||
