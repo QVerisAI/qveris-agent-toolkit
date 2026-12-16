@@ -145,7 +145,7 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
       (typeof echoedToolId !== 'string' ||
         !echoedToolId.trim() ||
         (requestedToolId !== undefined && echoedToolId !== requestedToolId))) ||
-    (r != null && (typeof r !== 'object' || Array.isArray(r))) ||
+    (r !== undefined && (r === null || typeof r !== 'object' || Array.isArray(r) || typeof r.callable !== 'boolean')) ||
     (r?.allowed_actions != null &&
       (!Array.isArray(r.allowed_actions) || r.allowed_actions.some((action) => typeof action !== 'string'))) ||
     (r?.blocked_actions != null &&
@@ -183,6 +183,21 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
   if (probe.schema?.valid === false)
     return guidance('correct_parameters', 'invalid_parameters', 'Correct the current inputs before a new Probe.');
   const actions = [r?.next_action, probe.recovery?.next_action].filter((value) => value !== undefined);
+  if (
+    r?.authentication === 'required' ||
+    r?.eligibility === 'required' ||
+    r?.license === 'required' ||
+    actions.includes('authorize') ||
+    r?.blocked_actions?.includes('execute') ||
+    (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes('execute')) ||
+    (!actions.includes('recharge') &&
+      ((r?.callable === false && r?.next_action !== 'confirm_budget') || probe.executable === false))
+  )
+    return guidance(
+      'stop_and_review_preflight',
+      'execution_restriction_requires_review',
+      'Resolve the current execution or authorization restriction before reviewing the budget or making a Call.',
+    );
   if (actions.includes('recharge'))
     return guidance(
       'add_credits',
@@ -215,9 +230,6 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
   const conflicting =
     r?.callable === false ||
     r?.blocked_actions?.includes('execute') ||
-    r?.authentication === 'required' ||
-    r?.eligibility === 'required' ||
-    r?.license === 'required' ||
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes('execute')) ||
     actions.some((action) => action !== 'execute');
   if (

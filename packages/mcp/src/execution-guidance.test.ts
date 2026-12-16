@@ -5,6 +5,94 @@ import type { QverisClient } from './api/client.js';
 import { probeGuidance, withCatalogGuidance } from './execution-guidance.js';
 import type { ProbeResponse } from './types.js';
 
+it('distinguishes a legacy missing restriction envelope from an incomplete one', () => {
+  const base = {
+    executable: true,
+    status: 1,
+    schema: { valid: true },
+    quote: { currency: 'credits', estimate_credits: 0, exact: true },
+  };
+  expect(probeGuidance(base as ProbeResponse, true).action).toBe('review_and_call');
+  const partial = { ...base, execution_restrictions: { next_action: 'execute' } } as unknown as ProbeResponse;
+  expect(probeGuidance(partial, true)).toMatchObject({
+    action: 'stop_and_review_preflight',
+    reason: 'conflicting_or_malformed_probe',
+  });
+});
+
+it.each([
+  { authentication: 'required' },
+  { callable: false },
+  { blocked_actions: ['execute'] },
+  { allowed_actions: ['inspect'] },
+  { eligibility: 'required' },
+  { license: 'required' },
+  { authentication: 'required', next_action: 'confirm_budget' },
+])('prioritizes explicit restrictions over an estimated quote: %j', (execution_restrictions) => {
+  const probe = {
+    executable: true,
+    schema: { valid: true },
+    execution_restrictions,
+    quote: { currency: 'credits', estimate_credits: 1, exact: false },
+  } as ProbeResponse;
+  expect(probeGuidance(probe, true).action).toBe('stop_and_review_preflight');
+});
+
+it.each([undefined, 'routing', 'full'])(
+  'preserves explicit catalog restrictions in discovery view %s',
+  async (view) => {
+    const restrictions = { authentication: 'required' };
+    const client = {
+      searchTools: vi.fn().mockResolvedValue({
+        search_id: 'fixture',
+        results: [
+          {
+            tool_id: 'fixture.tool',
+            execution_restrictions: restrictions,
+            execution_guidance: { action: 'review_and_call' },
+          },
+        ],
+      }),
+    } as unknown as QverisClient;
+    const result = await executeQverisMcpTool(client, 'fixture', 'discover', {
+      query: 'fixture',
+      ...(view && { view }),
+    });
+    const body = JSON.parse((result.content[0] as { text: string }).text);
+    expect(body.results[0].execution_restrictions).toEqual(restrictions);
+    expect(body.results[0].execution_guidance.action).toBe('stop_and_review_preflight');
+  },
+);
+
+it('keeps an explicit direct call independent of optional preflight', async () => {
+  const client = {
+    executeTool: vi.fn().mockResolvedValue({ success: true, execution_id: 'fixture' }),
+    probeTool: vi.fn(),
+  } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'fixture', 'call', {
+    tool_id: 'fixture.tool',
+    search_id: 'fixture',
+    params_to_tool: {},
+  });
+  expect(result.isError).not.toBe(true);
+  expect(client.executeTool).toHaveBeenCalledOnce();
+  expect(client.probeTool).not.toHaveBeenCalled();
+});
+
+it('returns the restriction first through the Probe endpoint', async () => {
+  const client = {
+    probeTool: vi.fn().mockResolvedValue({
+      executable: true,
+      schema: { valid: true },
+      execution_restrictions: { authentication: 'required', next_action: 'confirm_budget' },
+      quote: { currency: 'credits', estimate_credits: 1, exact: false },
+    }),
+  } as unknown as QverisClient;
+  const result = await executeQverisMcpTool(client, 'fixture', 'probe', { tool_id: 'fixture.tool' });
+  const body = JSON.parse((result.content[0] as { text: string }).text);
+  expect(body.execution_guidance.action).toBe('stop_and_review_preflight');
+});
+
 it.each([
   { label: 'ready', extra: {}, expected: 'review_and_call' },
   {
@@ -66,7 +154,7 @@ it('reports an explicit insufficient-balance recovery before generic budget conf
     executable: true,
     status: 1,
     schema: { valid: true },
-    execution_restrictions: { callable: false, blocked_actions: ['execute'], next_action: 'recharge' },
+    execution_restrictions: { callable: false, next_action: 'recharge' },
     recovery: { next_action: 'recharge' },
   } as unknown as Parameters<typeof probeGuidance>[0];
   expect(probeGuidance(probe, false).action).toBe('add_credits');
