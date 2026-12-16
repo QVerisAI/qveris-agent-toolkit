@@ -192,14 +192,23 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
+  const next = r?.next_action;
+  const corrective =
+    r?.callable === false &&
+    ["confirm_budget", "recharge", "inspect", "refresh_contract"].includes(next) &&
+    (probe?.recovery?.next_action == null || probe.recovery.next_action === next) &&
+    (!Array.isArray(r.allowed_actions) || r.allowed_actions.includes(next === "refresh_contract" ? "inspect" : next)) &&
+    !r.blocked_actions?.includes?.(next === "refresh_contract" ? "inspect" : next);
   if (
     r?.authentication === "required" ||
     r?.eligibility === "required" ||
     r?.license === "required" ||
     actions.includes("authorize") ||
-    r?.blocked_actions?.includes?.("execute") ||
-    (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
-    (!actions.includes("recharge") &&
+    (!corrective &&
+      (r?.blocked_actions?.includes?.("execute") ||
+        (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")))) ||
+    (!corrective &&
+      !actions.includes("recharge") &&
       ((r?.callable === false && r?.next_action !== "confirm_budget") || probe?.executable === false))
   )
     return guidance(
@@ -207,6 +216,8 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
       "execution_restriction_requires_review",
       "Resolve the current execution or authorization restriction before reviewing the budget or making a Call.",
     );
+  if (corrective && (next === "inspect" || next === "refresh_contract"))
+    return guidance("inspect", "contract_refresh_required", "Inspect the current contract before making a Call.");
   if (actions.includes("recharge"))
     return guidance(
       "add_credits",

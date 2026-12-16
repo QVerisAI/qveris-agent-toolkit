@@ -7,6 +7,35 @@ import {
   withCatalogExecutionGuidance,
 } from "../src/utils/execution-guidance.mjs";
 
+test("preserves explicit corrective actions within blocked execution envelopes", () => {
+  for (const [next, expected] of [
+    ["confirm_budget", "confirm_budget"],
+    ["recharge", "add_credits"],
+    ["inspect", "inspect"],
+  ]) {
+    const probe = {
+      executable: true,
+      schema: { valid: true },
+      quote: { currency: "credits", estimate_credits: 1, exact: false },
+      execution_restrictions: {
+        callable: false,
+        next_action: next,
+        blocked_actions: ["execute"],
+        allowed_actions: ["discover", "inspect", "probe", next],
+      },
+      recovery: { next_action: next },
+    };
+    assert.equal(probeExecutionGuidance(probe, { requireQuote: true }).action, expected);
+    assert.equal(
+      probeExecutionGuidance(
+        { ...probe, execution_restrictions: { ...probe.execution_restrictions, authentication: "required" } },
+        { requireQuote: true },
+      ).action,
+      "stop_and_review_preflight",
+    );
+  }
+});
+
 test("distinguishes a missing legacy restriction envelope from a partial one", () => {
   const base = {
     executable: true,
@@ -330,7 +359,6 @@ test("contradictory and unknown actions stop without replay and transient failur
   for (const extra of [
     { status: 1002 },
     { schema: { valid: true, violations: [{ type: "missing_required" }] } },
-    { execution_restrictions: { callable: false, next_action: "inspect" }, recovery: { next_action: "inspect" } },
     { execution_restrictions: { callable: true, blocked_actions: ["execute"] } },
     { recovery: { next_action: "future_action" } },
     { reason: "future_reason" },
