@@ -1040,6 +1040,9 @@ async function executeCall({
     if (!executeStarted) {
       throw decorateFailure(err, { action: boundaryActionFor(err?.code) ?? "review_preflight" });
     }
+    if (err?.code === "PAYMENT_REVIEW_REQUIRED" || err?.code === "PAYMENT_OUTCOME_UNKNOWN") {
+      throw decorateFailure(err, { fallbackAvailable: false });
+    }
     if (err?.idempotencyKey) {
       err.action = "lookup_execution";
       err.nextAction = buildNextAction("lookup_execution", {

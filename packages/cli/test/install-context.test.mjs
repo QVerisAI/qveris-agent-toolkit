@@ -1536,7 +1536,9 @@ test("a rate-limit response with an execution ID is reconciled", async () => {
   }
 });
 
-for (const boundaryStatus of [401, 402, 403]) {
+// Ambiguous Execute 402 responses retain the issued key and use lookup_execution;
+// they cannot establish that a settlement occurred or that credits are insufficient.
+for (const boundaryStatus of [401, 403]) {
   test(`an HTTP ${boundaryStatus} response with an execution ID is reconciled before boundary guidance`, async () => {
     const previousExitCode = process.exitCode;
     process.exitCode = undefined;

@@ -740,8 +740,9 @@ test("API client converts HTTP failures into CLI errors", async () => {
         }),
         (err) =>
           err instanceof CliError &&
-          err.code === "CREDITS_INSUFFICIENT" &&
-          err.hint === "Purchase credits at https://unit.test/pricing",
+          err.code === "PAYMENT_OUTCOME_UNKNOWN" &&
+          err.action === "lookup_execution" &&
+          typeof err.idempotencyKey === "string",
       );
     },
   );

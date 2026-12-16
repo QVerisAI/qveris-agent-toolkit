@@ -1,5 +1,6 @@
 import { getTrialRegistration, hasStoredTrialCredential } from "../auth/trial-storage.mjs";
 import { randomUUID } from "node:crypto";
+import { isPreDispatchPaymentRejection } from "./payment-rejection.mjs";
 import { getSiteUrl, resolveBaseUrl } from "../config/endpoint.mjs";
 import { CliError } from "../errors/handler.mjs";
 import { getCredential, resolveCredentialProvider } from "./auth.mjs";
@@ -401,6 +402,21 @@ export async function callTool({
     }
     return response;
   } catch (error) {
+    if (error && typeof error === "object" && error.status === 402) {
+      const confirmed =
+        isPreDispatchPaymentRejection(error.responseData) && error.recovery == null && error.nextAction == null;
+      const safe = new CliError(
+        confirmed ? "PAYMENT_REVIEW_REQUIRED" : "PAYMENT_OUTCOME_UNKNOWN",
+        confirmed ? "Call was not dispatched. Review your balance and billing." : "Execution outcome requires review.",
+      );
+      safe.status = 402;
+      safe.retryable = false;
+      safe.action = confirmed ? "review_billing" : "lookup_execution";
+      safe.nextAction = { action: safe.action, automatic: false, requires_user: true, missing_fields: [] };
+      if (confirmed) safe.dispatch = false;
+      else safe.idempotencyKey = idempotencyKey;
+      throw safe;
+    }
     const uncertain = isUncertainCallError(error);
     if (error && typeof error === "object" && (uncertain || error.status === 200 || error.status === 409)) {
       error.idempotencyKey = idempotencyKey;
