@@ -674,7 +674,7 @@ export async function executeQverisMcpTool(
         details.retryable === false &&
         details.next_action === 'review_quote' &&
         typeof details.execution_id === 'string' &&
-        details.execution_id.trim().length > 0 &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(details.execution_id) &&
         details.settlement_review == null &&
         details.recovery == null &&
         error.recovery == null &&

@@ -708,6 +708,12 @@ describe('MCP public tool interface', () => {
     const cases = [
       { label: 'complete', changes: {}, action: 'review_quote' },
       { label: 'API key metadata', changes: { execution_time: 0.01, remaining_credits: 12 }, action: 'review_quote' },
+      { label: 'negative balance', changes: { remaining_credits: -5 }, action: 'review_quote' },
+      { label: 'null balance', changes: { remaining_credits: null }, action: 'review_quote' },
+      { label: 'ID contains spaces', changes: { execution_id: 'id with space' }, action: 'lookup_execution' },
+      { label: 'ID too long', changes: { execution_id: 'x'.repeat(129) }, action: 'lookup_execution' },
+      { label: 'negative time', changes: { execution_time: -1 }, action: 'lookup_execution' },
+      { label: 'balance string', changes: { remaining_credits: '150' }, action: 'lookup_execution' },
       { label: 'invalid time', changes: { execution_time: 'wrong' }, action: 'lookup_execution' },
       { label: 'invalid balance', changes: { remaining_credits: { value: 12 } }, action: 'lookup_execution' },
       { label: 'missing reason', changes: { reason_code: undefined }, action: 'lookup_execution' },
