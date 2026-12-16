@@ -245,6 +245,21 @@ function probeGuidanceWithoutResolutionNote(probe: ProbeResponse, requireQuote: 
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes('execute')) ||
     actions.some((action) => action !== 'execute');
   if (
+    r?.price_certainty === 'unknown' &&
+    !usableQuote &&
+    !conflicting &&
+    r.callable === true &&
+    r.next_action === 'execute' &&
+    probe.executable === true &&
+    (probe.status === undefined || probe.status === 1) &&
+    !reason
+  )
+    return guidance(
+      'confirm_budget',
+      'price_unknown',
+      'Price is unavailable. Proceed only with applicable cost authorization and an enforced spending limit when required; otherwise obtain pricing and authorization. A balance is not authorization.',
+    );
+  if (
     probe.schema == null &&
     probe.executable === true &&
     !reason &&
