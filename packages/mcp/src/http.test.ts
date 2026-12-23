@@ -3,6 +3,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { once } from 'node:events';
+import { createConnection } from 'node:net';
 
 import { createQverisServer, listQverisMcpTools } from './index.js';
 import {
@@ -257,6 +259,87 @@ describe('startHttpServer (end-to-end over Streamable HTTP)', () => {
       await vi.waitFor(() => expect(closed).toBe(attempt + 1));
     }
   });
+
+  it('closes an accepted connection that has not sent an HTTP request', async () => {
+    await startServer();
+    const accepted = once(running!.httpServer, 'connection');
+    const socket = createConnection({ host: '127.0.0.1', port: running!.port });
+    try {
+      await accepted;
+      const disconnected = once(socket, 'close');
+      await running!.close();
+      await disconnected;
+      expect(running!.httpServer.listening).toBe(false);
+    } finally {
+      socket.destroy();
+    }
+  });
+
+  it.each([false, true])(
+    'keeps a shared readonly request alive when an authenticated client disconnects=%s',
+    async (disconnect) => {
+      let releaseRead!: () => void;
+      let readStarted!: () => void;
+      const readPending = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      const readReady = new Promise<void>((resolve) => {
+        readStarted = resolve;
+      });
+      let releaseCall!: () => void;
+      let callStarted!: () => void;
+      const callPending = new Promise<void>((resolve) => {
+        releaseCall = resolve;
+      });
+      const callReady = new Promise<void>((resolve) => {
+        callStarted = resolve;
+      });
+      const qveris = {
+        async searchTools() {
+          callStarted();
+          await callPending;
+          return { search_id: 'fixture', total: 0, results: [] };
+        },
+      } as unknown as QverisClient;
+      await startServer({}, undefined, (sessionId) => createQverisServer(qveris, sessionId));
+      const server = running!.httpServer;
+      const original = server.listeners('request')[0];
+      server.removeListener('request', original as Parameters<typeof server.removeListener>[1]);
+      server.on('request', (req, res) => {
+        if (req.url !== '/readonly-fixture') {
+          Reflect.apply(original, server, [req, res]);
+          return;
+        }
+        readStarted();
+        void readPending.then(() => {
+          res.writeHead(200);
+          res.end('completed');
+        });
+      });
+      const { client } = await connectClient();
+      const call = client.callTool({ name: 'discover', arguments: { query: 'fixture' } }).then(
+        () => true,
+        () => false,
+      );
+      await callReady;
+      const readonly = fetch(`http://127.0.0.1:${running!.port}/readonly-fixture`)
+        .then(async (res) => res.text())
+        .then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+      await readReady;
+      if (disconnect) await client.close();
+      releaseCall();
+      await call;
+      const closing = running!.close();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      releaseRead();
+      expect(await readonly).toEqual({ value: 'completed' });
+      await closing;
+      if (!disconnect) await client.close();
+    },
+  );
 
   for (const json of ['true', 'false']) {
     it(`accepts billing consent responses while rejecting new work during drain (json=${json})`, async () => {

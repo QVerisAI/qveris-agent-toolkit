@@ -153,6 +153,7 @@ export async function executeExecuteTool(
   client: QverisClient,
   input: ExecuteToolInput,
   defaultSessionId: string,
+  onExecuteError?: (error: unknown) => void,
 ): Promise<ExecuteResponse> {
   if ('max_credits' in (input as unknown as Record<string, unknown>)) {
     throw new Error(
@@ -191,11 +192,19 @@ export async function executeExecuteTool(
       checks: ['schema', 'quote'],
       live_budget: 'none',
     });
-    const advice = probeGuidance(probe, true);
+    const advice = probeGuidance(probe, true, input.tool_id);
+    if (advice.action === 'confirm_budget' && probe.quote?.exact === false) {
+      throw new ExecutePreflightError({
+        ...advice,
+        message: 'Zero-quote Call blocked: an exact zero-credit quote is required; an estimate is not a spending cap.',
+      });
+    }
     if (advice.action !== 'review_and_call') throw new ExecutePreflightError(advice);
     if (
       probe.executable !== true ||
-      !probe.execution_constraints_supported?.includes('require_zero_quote_v1') ||
+      !Array.isArray(probe.execution_constraints_supported) ||
+      !probe.execution_constraints_supported.every((value) => typeof value === 'string') ||
+      !probe.execution_constraints_supported.includes('require_zero_quote_v1') ||
       probe.schema?.valid !== true ||
       probe.quote?.exact !== true ||
       probe.quote.currency !== 'credits' ||
@@ -222,7 +231,13 @@ export async function executeExecuteTool(
     ...(input.respond_with !== undefined && { respond_with: input.respond_with }),
     ...(input.require_zero_quote !== undefined && { require_zero_quote: input.require_zero_quote }),
   };
-  const response = await client.executeTool(input.tool_id, request);
+  let response: ExecuteResponse;
+  try {
+    response = await client.executeTool(input.tool_id, request);
+  } catch (error) {
+    onExecuteError?.(error);
+    throw error;
+  }
 
   return normalizeCreditBalanceResponse(response);
 }

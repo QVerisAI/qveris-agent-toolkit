@@ -63,6 +63,7 @@ import type { ApiError, NextAction } from './types.js';
 import { isPublicContext, probeGuidance, publicGuidance, withCatalogGuidance } from './execution-guidance.js';
 import { TOOL_OUTPUT_SCHEMAS } from './output-schemas.js';
 import { z } from 'zod/v4';
+import { isPreDispatchPaymentRejection } from './payment-rejection.js';
 
 // ============================================================================
 // Server Configuration
@@ -370,6 +371,7 @@ export async function executeQverisMcpTool(
     warn(`[qveris] Deprecated: "${rawName}" -> use "${name}" instead\n`);
   }
   const mcpObservability = buildMcpObservability(rawName, name, args, defaultSessionId);
+  let executeRequestError: unknown;
 
   try {
     if (name === 'discover') {
@@ -505,7 +507,9 @@ export async function executeQverisMcpTool(
         };
       }
 
-      const result = await executeExecuteTool(client, input, defaultSessionId);
+      const result = await executeExecuteTool(client, input, defaultSessionId, (error) => {
+        executeRequestError = error;
+      });
       const executionId =
         typeof result.execution_id === 'string' && result.execution_id.trim() ? result.execution_id : null;
       const needsSettlementReview = result.settlement_review != null;
@@ -585,7 +589,10 @@ export async function executeQverisMcpTool(
         };
       }
       const wire = await executeProbeTool(client, input);
-      const result = { ...wire, execution_guidance: probeGuidance(wire, input.checks?.includes('quote') === true) };
+      const result = {
+        ...wire,
+        execution_guidance: probeGuidance(wire, input.checks?.includes('quote') === true, input.tool_id),
+      };
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
         structuredContent: result as unknown as Record<string, unknown>,
@@ -656,6 +663,118 @@ export async function executeQverisMcpTool(
     }
     // Handle API errors.
     if (isApiError(error)) {
+      const details = isRecord(error.details) ? error.details : undefined;
+      if (
+        name === 'call' &&
+        isRecord(args) &&
+        args.require_zero_quote === true &&
+        executeRequestError === error &&
+        error.status === 409 &&
+        details &&
+        details.success === false &&
+        details.error_code === 'zero_quote_required' &&
+        details.reason_code === 'admission.zero_quote_required' &&
+        details.dispatch === false &&
+        details.outcome_certainty === 'not_executed' &&
+        details.retryable === false &&
+        details.next_action === 'review_quote' &&
+        typeof details.execution_id === 'string' &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(details.execution_id) &&
+        details.settlement_review == null &&
+        details.recovery == null &&
+        error.recovery == null &&
+        (error.next_action == null || error.next_action.action === 'review_quote') &&
+        details.execution_status == null &&
+        details.settlement_status == null &&
+        (details.execution_time == null ||
+          (typeof details.execution_time === 'number' &&
+            Number.isFinite(details.execution_time) &&
+            details.execution_time >= 0)) &&
+        (details.remaining_credits == null ||
+          (typeof details.remaining_credits === 'number' && Number.isFinite(details.remaining_credits))) &&
+        Object.keys(details).every((key) =>
+          [
+            'success',
+            'error_code',
+            'reason_code',
+            'dispatch',
+            'outcome_certainty',
+            'retryable',
+            'next_action',
+            'execution_id',
+            'result',
+            'error_message',
+            'execution_time',
+            'remaining_credits',
+          ].includes(key),
+        ) &&
+        (details.result == null ||
+          (isRecord(details.result) &&
+            Object.keys(details.result).every((key) => key === 'data') &&
+            isRecord(details.result.data) &&
+            Object.keys(details.result.data).length === 0))
+      ) {
+        const result = {
+          status: 409,
+          error_code: 'zero_quote_required',
+          dispatch: false,
+          outcome_certainty: 'not_executed',
+          retryable: false,
+          execution_id: details.execution_id,
+          next_action: requiredAction('review_quote'),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
+      if (
+        name === 'call' &&
+        isRecord(args) &&
+        args.require_zero_quote === true &&
+        error === executeRequestError &&
+        error.status === 409
+      ) {
+        const key =
+          typeof error.idempotency_key === 'string' && error.idempotency_key.trim() ? error.idempotency_key : undefined;
+        const result = {
+          status: 409,
+          error: 'Execution outcome requires review.',
+          ...(key && { idempotency_key: key }),
+          next_action: requiredAction(key ? 'lookup_execution' : 'review_settlement'),
+        };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
+      if (name === 'call' && error === executeRequestError && error.status === 402) {
+        const executionId = executionIdFrom(error.details);
+        const confirmed =
+          isPreDispatchPaymentRejection(error.details) &&
+          error.recovery == null &&
+          (error.next_action == null || error.next_action.action === 'review_billing');
+        const result = confirmed
+          ? {
+              status: 402,
+              error: 'Call was not dispatched. Review your balance and billing.',
+              dispatch: false,
+              outcome_certainty: 'not_executed',
+              next_action: requiredAction('review_billing'),
+            }
+          : {
+              status: 402,
+              error: 'Execution outcome requires review.',
+              ...(error.idempotency_key && { idempotency_key: error.idempotency_key }),
+              ...(!error.idempotency_key && executionId && { execution_id: executionId }),
+              next_action: error.idempotency_key
+                ? requiredAction('lookup_execution')
+                : executionId
+                  ? {
+                      action: 'reconcile_settlement',
+                      automatic: false,
+                      requires_user: false,
+                      missing_fields: [],
+                      reason: 'call_outcome_may_be_unknown',
+                    }
+                  : requiredAction('review_settlement'),
+            };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
       const result = {
         error: error.message,
         status: error.status,
