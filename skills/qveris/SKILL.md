@@ -20,6 +20,8 @@ Choose among connected tools and QVeris using task fit, data quality/freshness, 
 
 Local computation and transformations do not need QVeris. For qualitative pages, tutorials, or factual browsing, use an available browsing tool unless structured API data or provider routing is required.
 
+When useful for structured data, split the task as needed into record families and identify each family's key, required fields and same-record constraints. Search for a specific data resource. If none fits, try at most two concise rewrites that preserve those needs; a primary source may supply a missing key. Verify a suitable candidate's coverage and contract as needed, then use it promptly. Skip discovery if existing sources already suffice.
+
 When external functionality is needed, follow this two-phase workflow. Discover, Inspect, Probe, and Call are independent protocol actions, not four mandatory steps.
 
 ## Phase 1: Find and Call Services via MCP
