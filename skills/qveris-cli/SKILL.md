@@ -1,6 +1,6 @@
 ---
 name: qveris-cli
-description: "Use QVeris CLI to find and call third-party professional data and tools when existing tools are insufficient, a provider is unknown, comparison or fallback is needed, or the user requests QVeris."
+description: "Use QVeris CLI to discover current, historical and structured external data for time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance."
 ---
 
 For public-only sessions, execution-policy reasons, and bounded recovery from conflicting guidance, see [Execution guidance and continuation](https://github.com/QVerisAI/qveris-agent-toolkit/blob/main/agent/GUIDELINES.md#execution-guidance-and-continuation). A public context cannot authorize Call; switch explicitly to a QVeris execution connection and refresh the selected tool without its public discovery ID.
@@ -61,7 +61,7 @@ For provider comparison, Inspect every candidate when current scope or a complet
 
 ## Discover Query Formulation
 
-**Describe tool capability, not data you want.**
+**Describe the data capability, required fields and relevant constraints.** Discover returns candidates rather than the answer; pass request-specific values to the selected tool.
 
 | User request | Wrong | Correct |
 |-------------|-------|---------|
@@ -75,7 +75,7 @@ Always query in English.
 
 ## Tool Selection
 
-Choose among connected tools and QVeris by task fit, data quality/freshness, cost, user constraints, and call overhead. Use QVeris when a capability is missing, the provider is unknown, comparison/fallback is needed, or the user requests it. Within Discover results, consider contract fit, provider/coverage constraints, quality, latency, and cost; do not select the first result solely by rank.
+Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, or consistent fields, timestamps and provenance. Compare sources by task fit, coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need QVeris. Discover and Inspect are free; Probe does not reserve a price or authorize payment. Confirm cost and user authorization before a Call, which may consume credits. Within Discover results, consider contract fit, provider/coverage constraints, quality, latency, and cost; do not select the first result solely by rank.
 
 ---
 

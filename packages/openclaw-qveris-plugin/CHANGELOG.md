@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- Clarify when structured external data discovery may fit a task.
+
 ## [2026.9.10] - 2026-09-09
 
 ### Changed

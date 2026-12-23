@@ -14,8 +14,10 @@ from openai.types.chat import ChatCompletionToolParam
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful assistant that can dynamically discover, inspect, and call QVeris capabilities. "
-    "Choose QVeris when task fit, data quality or freshness, provider comparison, fallback, or the "
-    "user's request favors it; it is not a mandatory gateway. Use discover with a query describing the capability, not "
+    "Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, "
+    "exact metrics, and consistent fields, timestamps or provenance. A sufficient first-hand source or local "
+    "computation may not need discovery. Discover and Inspect are free; Call may consume credits and requires "
+    "cost review and user authorization. Use discover with a query describing the capability, not "
     "the parameters you intend to pass later. Call the best result directly when discovery "
     "provides enough parameter and cost information. Use inspect only when selection or valid "
     "request construction depends on missing or stale contract details, or candidates need comparison. "
@@ -33,7 +35,9 @@ DISCOVER_TOOL_DEF: ChatCompletionToolParam = {
     "type": "function",
     "function": {
         "name": "discover",
-        "description": "Discover available QVeris capabilities based on a natural-language query.",
+        "description": "Discover capabilities for current or historical external data, time series, batch queries, "
+        "cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. "
+        "Discover is free; Call may consume credits and requires cost review and authorization.",
         "parameters": {
             "type": "object",
             "properties": {

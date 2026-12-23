@@ -2,6 +2,8 @@
 
 TypeScript SDK for [QVeris](https://qveris.ai) — the Agent External Data & Tool Harness. Discover, inspect and call 1000+ ranked external data & tool capabilities with unified billing and usage audit. No per-provider API keys required.
 
+Consider QVeris for current or historical structured data, time series, batch queries, cross-entity comparisons, or consistent fields and provenance. A sufficient first-hand source or local computation may be a better fit. Discover and Inspect are free; Call may consume credits and requires cost review and user authorization.
+
 - **Typed end to end** — response types aligned with the public OpenAPI contract (categories, capabilities, `why_recommended`, `expected_cost`, billing)
 - **Zero dependencies** — native `fetch`, Node.js 18+
 - **Same wire semantics** as the [Python SDK](https://pypi.org/project/qveris/) and the [MCP server](https://www.npmjs.com/package/@qverisai/mcp)

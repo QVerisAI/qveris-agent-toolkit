@@ -101,7 +101,7 @@ export function getQverisTools(qveris: Qveris, options: QverisAdapterOptions = {
   const tools = {
     qveris_discover: adapterTool({
       description:
-        'Discover QVeris capabilities when task fit, data quality/freshness, provider comparison, fallback, or the user request favors QVeris. It is not a mandatory gateway. Free; returns candidates and a search_id. Provider comparison: Inspect each candidate to confirm current scope/contracts. If a budget decision requires a current Probe cost quote, do not Call until the host obtains it; this three-tool adapter does not expose Probe. This does not apply to fresh business data such as a stock quote; obtain that with Call.',
+        'Discover QVeris capabilities for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. Compare sources by coverage, freshness, cost and user constraints; a sufficient first-hand source or local computation may not need discovery. Discover and Inspect are free; Call may consume credits and requires cost review and user authorization. Returns candidates and a search_id. Provider comparison: Inspect each candidate to confirm current scope/contracts. If a budget decision requires a current Probe cost quote, do not Call until the host obtains it; this three-tool adapter does not expose Probe. This does not apply to fresh business data such as a stock quote; obtain that with Call.',
       inputSchema: z.object({
         query: z.string().describe("Capability query, e.g. 'weather forecast API'."),
         limit: z.number().int().min(1).max(100).optional().describe('Number of results (1-100).'),

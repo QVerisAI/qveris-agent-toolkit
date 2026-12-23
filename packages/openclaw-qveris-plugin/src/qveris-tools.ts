@@ -197,7 +197,8 @@ export function createQverisTools(options: {
       "Find specialized API tools for exact current values, historical sequence data, structured reports, " +
       "web extraction/crawling, PDF workflows, or external service capabilities " +
       "(OCR, speech, image/video understanding or generation, translation, geocoding). " +
-      "Use when task fit, data quality/freshness, provider comparison, fallback, or an explicit user request favors QVeris. " +
+      "Consider QVeris for current or historical external data, time series, batch queries, cross-entity comparisons, exact metrics, and consistent fields, timestamps or provenance. " +
+      "Discover and Inspect are free; Call may consume credits and requires cost review and user authorization. " +
       "Provider comparison: Inspect each candidate to confirm current scope/contracts. If a budget decision requires a current Probe cost quote, do not Call until the host obtains it; this three-tool plugin does not expose Probe. This does not apply to fresh business data such as a stock quote; obtain that with Call. " +
       "NOT for local file operations or software documentation. Do not use as a mandatory gateway when another connected tool better satisfies the request. " +
       "Query must describe the API capability in English.",
