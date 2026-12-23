@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Advertise audit tools conservatively because their file export mode writes locally and can overwrite an existing export.
+
 ### Added
 
 - Allow embedding hosts to opt into a bounded initialization summary generated from their final filtered tool catalog.

@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createQverisServer, QVERIS_MCP_TOOL_ANNOTATIONS } from './index.js';
+import { createQverisServer } from './index.js';
 import type { QverisClient } from './api/client.js';
 import type { ExecuteRequest, ExecuteResponse, SearchRequest } from './types.js';
 
@@ -174,13 +174,27 @@ describe('output schemas + structured content', () => {
     const c = await connect();
     const { tools } = await c.listTools();
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    const aliases = { search_tools: 'discover', get_tools_by_ids: 'inspect', execute_tool: 'call' } as const;
-
-    for (const [name, annotations] of Object.entries(QVERIS_MCP_TOOL_ANNOTATIONS)) {
-      expect(byName.get(name)?.annotations, `${name} annotations`).toEqual(annotations);
-    }
-    for (const [alias, canonical] of Object.entries(aliases)) {
-      expect(byName.get(alias)?.annotations, `${alias} annotations`).toEqual(byName.get(canonical)?.annotations);
+    const readOnlyCatalog = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    const localExport = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+    const generalCall = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+    const expected = {
+      discover: readOnlyCatalog,
+      search_tools: readOnlyCatalog,
+      inspect: readOnlyCatalog,
+      get_tools_by_ids: readOnlyCatalog,
+      probe: readOnlyCatalog,
+      lookup_execution: readOnlyCatalog,
+      usage_history: localExport,
+      credits_ledger: localExport,
+      call: generalCall,
+      execute_tool: generalCall,
+    };
+    expect([...byName.keys()].sort()).toEqual(Object.keys(expected).sort());
+    for (const [name, annotations] of Object.entries(expected)) {
+      expect(byName.get(name)?.annotations, `${name} annotations`).toMatchObject({
+        title: expect.stringMatching(/\S/),
+        ...annotations,
+      });
     }
     await c.close();
   });
