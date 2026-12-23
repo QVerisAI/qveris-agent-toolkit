@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Expose optional Probe schema evidence in `unverified_parameters`. Runtime eligibility alone does not certify input validation.
 
+### Fixed
+
+- Reject unsupported top-level Call credit limits, snake-case `require_zero_quote` and non-boolean `requireZeroQuote` before sending a request. Use the supported boolean `requireZeroQuote` option for the zero-credit guard.
+
 ## [0.10.1] - 2026-11-12
 
 ### Fixed
