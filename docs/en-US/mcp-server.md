@@ -621,6 +621,10 @@ If direct `npx` execution fails in some clients, wrap with `cmd /c`:
 
 ---
 
+## Embedding: optional discovery presentation
+
+An embedding host may accept `X-QVeris-Discovery-View: operations-v1` on a new HTTP initialization. The session factory receives the normalized optional `discoveryView` preference; missing, unknown, or repeated values use the default. After authentication, a host may pass its final filtered `Tool[]` as `presentationCatalog` when creating the server. The initialization summary and `tools/list` then use that same catalog. Invalid or empty configured catalogs are rejected; if a safe short summary cannot be made, it is omitted. Presentation does not grant permissions or guarantee coverage, price, or client display. The host must enforce authorization and avoid replacing the catalog afterward.
+
 ## Related Docs
 
 - [Getting started](getting-started.md)

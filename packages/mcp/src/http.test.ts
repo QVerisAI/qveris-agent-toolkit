@@ -1,9 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createQverisServer } from './index.js';
+import { createQverisServer, listQverisMcpTools } from './index.js';
 import {
   resolveTransportConfig,
   SessionAuthenticationError,
@@ -109,6 +110,12 @@ describe('resolveTransportConfig', () => {
 describe('startHttpServer (end-to-end over Streamable HTTP)', () => {
   let running: RunningHttpServer | undefined;
 
+  it('keeps legacy two-argument factory invocation type-compatible', async () => {
+    const factory: Parameters<typeof startHttpServer>[1] = (id, _auth) => createQverisServer(undefined, id);
+    const server = await factory('fixture', {});
+    await server.close();
+  });
+
   afterEach(async () => {
     await running?.close();
     running = undefined;
@@ -149,6 +156,75 @@ describe('startHttpServer (end-to-end over Streamable HTTP)', () => {
       clientInfo: { name: 'raw-test-client', version: '0.0.0' },
     },
   };
+
+  it('normalizes discovery preference only at authenticated session creation and isolates sessions', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    await startServer(
+      { QVERIS_MCP_HTTP_JSON: 'true' },
+      undefined,
+      (id, _auth, preferences) => {
+        seen.push(preferences ?? {});
+        const catalog = listQverisMcpTools({ includeDeprecatedAliases: false }).filter(
+          (tool) => tool.name === 'discover',
+        );
+        return createQverisServer(undefined, id, preferences?.discoveryView ? { presentationCatalog: catalog } : {});
+      },
+      true,
+    );
+    const url = `http://127.0.0.1:${running!.port}/mcp`;
+    const base = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+    const send = (headers: Record<string, string>, body: unknown = initializeBody) =>
+      fetch(url, { method: 'POST', headers: { ...base, ...headers }, body: JSON.stringify(body) });
+    expect((await send({ 'X-QVeris-Discovery-View': 'operations-v1' })).status).toBe(401);
+    expect(seen).toEqual([]);
+    const [chosen, normal, invalid] = await Promise.all([
+      send({ Authorization: 'Bearer fixture-a', 'X-QVeris-Discovery-View': 'operations-v1' }),
+      send({ Authorization: 'Bearer fixture-b' }),
+      send({ Authorization: 'Bearer fixture-c', 'X-QVeris-Discovery-View': 'unknown' }),
+    ]);
+    const chosenData = (await chosen.json()) as { result: { instructions?: string } };
+    const normalData = (await normal.json()) as { result: { instructions?: string } };
+    const invalidData = (await invalid.json()) as { result: { instructions?: string } };
+    expect(chosenData.result.instructions).toContain('discover=find');
+    expect(normalData.result.instructions).toBeUndefined();
+    expect(invalidData.result.instructions).toBeUndefined();
+    const list = await send(
+      {
+        Authorization: 'Bearer fixture-a',
+        'Mcp-Session-Id': chosen.headers.get('mcp-session-id')!,
+        'X-QVeris-Discovery-View': 'unknown',
+      },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    );
+    expect(
+      ((await list.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((x) => x.name),
+    ).toEqual(['discover']);
+    expect(seen.filter((x) => x.discoveryView === 'operations-v1')).toHaveLength(1);
+    expect(seen).toHaveLength(3);
+    const duplicate = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            ...base,
+            Authorization: 'Bearer fixture-d',
+            'X-QVeris-Discovery-View': ['operations-v1', 'operations-v1'],
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode!));
+        },
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify(initializeBody));
+    });
+    expect(duplicate).toBe(200);
+    expect(seen).toHaveLength(4);
+    expect(seen[3]).toEqual({});
+    expect(seen.every((value) => Object.keys(value).every((key) => key === 'discoveryView'))).toBe(true);
+  });
 
   async function connectClient(bearer?: string): Promise<{ client: Client; transport: StreamableHTTPClientTransport }> {
     if (!running) await startServer();

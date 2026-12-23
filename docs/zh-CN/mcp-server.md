@@ -604,6 +604,10 @@ qveris call --context @context.json --params @params.json
 
 ---
 
+## 嵌入服务：可选的发现展示
+
+嵌入服务可在新建 HTTP 会话时接收 `X-QVeris-Discovery-View: operations-v1`。会话工厂只收到规范化的可选 `discoveryView` 偏好；缺失、未知或重复值使用默认行为。认证后，服务可在创建服务器时将最终过滤的 `Tool[]` 作为 `presentationCatalog` 传入，初始化摘要和 `tools/list` 使用同一份目录。显式提供空目录或无效目录会被拒绝；无法安全生成短摘要时只省略摘要。展示不授予权限，也不保证覆盖、价格或客户端展示；服务仍须执行授权校验，且不得在此后替换目录。
+
 ## 相关文档
 
 - [快速开始](getting-started.md)

@@ -33,10 +33,13 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
+  ToolSchema,
   type CallToolResult,
+  type Tool,
   type ToolAnnotations,
 } from '@modelcontextprotocol/sdk/types.js';
 import { trackOperation } from './operation-lifecycle.js';
+import { buildPresentationInstructions } from './presentation-instructions.js';
 import { resolveTransportConfig, startHttpServer } from './http.js';
 import { buildServerCard, type ServerCardInfo } from './server-card.js';
 import { realpathSync } from 'node:fs';
@@ -179,6 +182,8 @@ const CALL_TOOL_DESCRIPTION =
  */
 export interface QverisServerOptions {
   includeDeprecatedAliases?: boolean;
+  /** Final trusted, filtered tools for this session; this is presentation, not authorization. */
+  presentationCatalog?: readonly Tool[];
   /** Largest combined number of array elements and object keys accepted in one tool call (default: 10,000). */
   maxToolInputElements?: number;
 }
@@ -739,12 +744,28 @@ export function createQverisServer(
   defaultSessionId: string,
   options: QverisServerOptions = {},
 ): Server {
+  const defaultCatalog = listQverisMcpTools(options);
+  const selected = options.presentationCatalog;
+  const known = new Set(listQverisMcpTools({ includeDeprecatedAliases: false }).map((tool) => tool.name));
+  if (
+    selected !== undefined &&
+    (!Array.isArray(selected) ||
+      selected.length === 0 ||
+      selected.some((tool) => !ToolSchema.safeParse(tool).success || !known.has(tool.name)) ||
+      new Set(selected.map((tool) => tool.name)).size !== selected.length)
+  ) {
+    throw new Error('Invalid presentation catalog');
+  }
+  const visibleTools = selected === undefined ? defaultCatalog : structuredClone(selected);
+  const instructions =
+    selected === undefined ? undefined : buildPresentationInstructions(visibleTools.map((tool) => tool.name));
   const mcpServer = new McpServer(
     {
       name: SERVER_NAME,
       version: SERVER_VERSION,
     },
     {
+      ...(instructions ? { instructions } : {}),
       capabilities: {
         tools: {},
         resources: {},
@@ -766,7 +787,7 @@ export function createQverisServer(
   // retaining server-side alias resolution for already-configured clients.
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return {
-      tools: listQverisMcpTools(options),
+      tools: visibleTools,
     };
   });
 
@@ -897,7 +918,7 @@ export function initializeQverisClient(): QverisClient | undefined {
 // client construction, deployment, and operations.
 export { QverisClient, resolveTransportConfig, startHttpServer };
 export { SessionAuthenticationError, SessionAuthenticationUnavailableError, SessionRateLimitError } from './http.js';
-export type { HttpSessionAuth, RunningHttpServer, TransportConfig } from './http.js';
+export type { HttpSessionAuth, HttpSessionPreferences, RunningHttpServer, TransportConfig } from './http.js';
 export { bearerAuthHeaderInput } from './server-card.js';
 export type { ServerCardInfo, ServerCardInput, ServerCardKeyValueInput, ServerCardRemote } from './server-card.js';
 
