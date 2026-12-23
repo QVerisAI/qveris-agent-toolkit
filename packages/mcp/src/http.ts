@@ -74,6 +74,19 @@ export interface HttpSessionAuth {
   bearerToken?: string;
 }
 
+/** Presentation preference only; never conveys credentials or permissions. */
+export interface HttpSessionPreferences {
+  discoveryView?: 'operations-v1';
+}
+
+function readSessionPreferences(req: IncomingMessage): HttpSessionPreferences {
+  const values: string[] = [];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i].toLowerCase() === 'x-qveris-discovery-view') values.push(req.rawHeaders[i + 1]);
+  }
+  return values.length === 1 && values[0] === 'operations-v1' ? { discoveryView: 'operations-v1' } : {};
+}
+
 /** The embedding service rejected the credential supplied for a new session. */
 export class SessionAuthenticationError extends Error {
   override readonly name = 'SessionAuthenticationError';
@@ -310,7 +323,11 @@ export interface RunningHttpServer {
  */
 export async function startHttpServer(
   config: TransportConfig,
-  makeServer: (sessionId: string, auth: HttpSessionAuth) => Server | Promise<Server>,
+  makeServer: (
+    sessionId: string,
+    auth: HttpSessionAuth,
+    preferences?: HttpSessionPreferences,
+  ) => Server | Promise<Server>,
   cardInfo?: ServerCardInfo,
   logger: (message: string) => void = (message) => process.stderr.write(message),
 ): Promise<RunningHttpServer> {
@@ -383,7 +400,10 @@ export async function startHttpServer(
     if (transports.get(sessionId)) transports.delete(sessionId);
   };
 
-  const createTransport = async (auth: HttpSessionAuth): Promise<StreamableHTTPServerTransport> => {
+  const createTransport = async (
+    auth: HttpSessionAuth,
+    preferences: HttpSessionPreferences,
+  ): Promise<StreamableHTTPServerTransport> => {
     const fingerprint = auth.bearerToken ? credentialFingerprint(auth.bearerToken) : undefined;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -409,7 +429,7 @@ export async function startHttpServer(
       }
     };
     try {
-      server = await makeServer(randomUUID(), auth);
+      server = await makeServer(randomUUID(), auth, preferences);
       servers.add(server);
       await server.connect(transport);
       return transport;
@@ -561,7 +581,7 @@ export async function startHttpServer(
             return;
           }
           try {
-            transport = await createTransport({ bearerToken: sessionBearer });
+            transport = await createTransport({ bearerToken: sessionBearer }, readSessionPreferences(req));
           } catch (error) {
             if (error instanceof SessionAuthenticationError) {
               writeJson(res, 401, jsonRpcError(null, -32001, 'Invalid session credential'), {
