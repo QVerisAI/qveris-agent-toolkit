@@ -1,5 +1,6 @@
 import { getTrialRegistration, hasStoredTrialCredential } from "../auth/trial-storage.mjs";
 import { randomUUID } from "node:crypto";
+import { isPreDispatchPaymentRejection } from "./payment-rejection.mjs";
 import { getSiteUrl, resolveBaseUrl } from "../config/endpoint.mjs";
 import { CliError } from "../errors/handler.mjs";
 import { getCredential, resolveCredentialProvider } from "./auth.mjs";
@@ -401,6 +402,83 @@ export async function callTool({
     }
     return response;
   } catch (error) {
+    const details = error?.responseData;
+    const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+    if (
+      requireZeroQuote === true &&
+      error?.status === 409 &&
+      isRecord(details) &&
+      details.success === false &&
+      details.error_code === "zero_quote_required" &&
+      details.reason_code === "admission.zero_quote_required" &&
+      details.dispatch === false &&
+      details.outcome_certainty === "not_executed" &&
+      details.retryable === false &&
+      details.next_action === "review_quote" &&
+      typeof details.execution_id === "string" &&
+      /^[A-Za-z0-9_-]{1,128}$/.test(details.execution_id) &&
+      error.recovery == null &&
+      error.nextAction == null &&
+      (details.execution_time == null ||
+        (typeof details.execution_time === "number" &&
+          Number.isFinite(details.execution_time) &&
+          details.execution_time >= 0)) &&
+      (details.remaining_credits == null ||
+        (typeof details.remaining_credits === "number" && Number.isFinite(details.remaining_credits))) &&
+      Object.keys(details).every((key) =>
+        [
+          "success",
+          "error_code",
+          "reason_code",
+          "dispatch",
+          "outcome_certainty",
+          "retryable",
+          "next_action",
+          "execution_id",
+          "result",
+          "error_message",
+          "execution_time",
+          "remaining_credits",
+        ].includes(key),
+      ) &&
+      (details.result == null ||
+        (isRecord(details.result) &&
+          Object.keys(details.result).every((key) => key === "data") &&
+          isRecord(details.result.data) &&
+          Object.keys(details.result.data).length === 0))
+    ) {
+      const safe = new CliError("ZERO_QUOTE_REVIEW_REQUIRED", "Call was not dispatched. Review the current quote.");
+      safe.status = 409;
+      safe.retryable = false;
+      safe.dispatch = false;
+      safe.action = "review_quote";
+      safe.nextAction = { action: "review_quote", automatic: false, requires_user: true, missing_fields: [] };
+      throw safe;
+    }
+    if (requireZeroQuote === true && error?.status === 409) {
+      const safe = new CliError("EXECUTION_OUTCOME_UNKNOWN", "Execution outcome requires review.");
+      safe.status = 409;
+      safe.retryable = false;
+      safe.action = "lookup_execution";
+      safe.nextAction = { action: "lookup_execution", automatic: false, requires_user: true, missing_fields: [] };
+      safe.idempotencyKey = idempotencyKey;
+      throw safe;
+    }
+    if (error && typeof error === "object" && error.status === 402) {
+      const confirmed =
+        isPreDispatchPaymentRejection(error.responseData) && error.recovery == null && error.nextAction == null;
+      const safe = new CliError(
+        confirmed ? "PAYMENT_REVIEW_REQUIRED" : "PAYMENT_OUTCOME_UNKNOWN",
+        confirmed ? "Call was not dispatched. Review your balance and billing." : "Execution outcome requires review.",
+      );
+      safe.status = 402;
+      safe.retryable = false;
+      safe.action = confirmed ? "review_billing" : "lookup_execution";
+      safe.nextAction = { action: safe.action, automatic: false, requires_user: true, missing_fields: [] };
+      if (confirmed) safe.dispatch = false;
+      else safe.idempotencyKey = idempotencyKey;
+      throw safe;
+    }
     const uncertain = isUncertainCallError(error);
     if (error && typeof error === "object" && (uncertain || error.status === 200 || error.status === 409)) {
       error.idempotencyKey = idempotencyKey;

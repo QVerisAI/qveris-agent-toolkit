@@ -17,6 +17,7 @@ const NEXT_ACTIONS = new Set([
   'none',
   'authenticate',
   'add_credits',
+  'review_billing',
   'request_permission',
   'reconcile_settlement',
   'wait_and_reconcile',

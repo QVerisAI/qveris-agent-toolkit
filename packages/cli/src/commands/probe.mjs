@@ -91,7 +91,10 @@ export async function runProbe(idOrIndex, flags) {
     spinner.stop();
     const presented = {
       ...result,
-      execution_guidance: probeExecutionGuidance(result, { requireQuote: checks.includes("quote") }),
+      execution_guidance: probeExecutionGuidance(result, {
+        requireQuote: checks.includes("quote"),
+        requestedToolId: toolId,
+      }),
     };
     if (flags.json) outputJson(presented);
     else console.log(JSON.stringify(presented, null, 2));

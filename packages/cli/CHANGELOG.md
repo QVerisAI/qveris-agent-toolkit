@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Send the server zero-quote guard for automatic free-only context, initialization, and authenticated public-continuation Calls.
+
+- Reject malformed or mismatched preflight evidence and require an exact supported constraint version for guarded Calls.
+
+- Do not recommend a Call from schema-valid preflight when the quote is estimated or malformed.
+
+- Preserve discovery restrictions through inspection and stop context and init execution on unknown pricing or explicit restrictions; stop context execution on unavailable preflight or unapproved charges.
+
 ### Added
 
 - Explain unverified parameters and conditional execution-time resolution without changing Probe restrictions.

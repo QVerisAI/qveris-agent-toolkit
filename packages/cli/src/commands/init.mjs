@@ -12,12 +12,18 @@ import { bold, cyan, dim, green, red, yellow } from "../output/colors.mjs";
 import { outputJson } from "../output/json.mjs";
 import { readSessionForContext, writeSession } from "../session/session.mjs";
 import { resolveParams } from "../utils/params.mjs";
+import { catalogExecutionProhibited, hasInvalidExecutionEvidence } from "../utils/execution-guidance.mjs";
+import { classifyPricing } from "../utils/pricing-policy.mjs";
+import { isPublicDiscoveryContext } from "../client/public-discovery.mjs";
 
 const DEFAULT_QUERY = "weather forecast API";
 const DEFAULT_LIMIT = 5;
 const DEFAULT_MAX_RESPONSE_SIZE = 20480;
 
 export async function runInit(queryArg, flags) {
+  if (flags.maxCredits !== undefined) {
+    throw new CliError("CONTEXT_BUDGET_UNSUPPORTED", "--max-credits cannot be enforced for an exact-tool init Call");
+  }
   const steps = [];
   const startedAt = Date.now();
 
@@ -142,7 +148,11 @@ export async function runInit(queryArg, flags) {
     discoveryId,
     timeoutMs,
   });
-  const inspectedTools = mergeCandidateTools(candidateTools, normalizeToolList(inspected));
+  const currentInspection = normalizeToolList(inspected);
+  if (!Array.isArray(currentInspection)) {
+    throw new CliError("CONTEXT_INSPECT_FAILED", "Current inspection did not return a usable tool list");
+  }
+  const inspectedTools = mergeCandidateTools(candidateTools, currentInspection);
   selected = pickInitTool(inspectedTools, { toolId: flags.toolId, parameters: flagParameters });
   const inspectedTool = pickInspectedTool(inspectedTools, selected.tool_id) || selected;
   updateLast(steps, "ok", "Inspection completed", {
@@ -184,6 +194,48 @@ export async function runInit(queryArg, flags) {
     return;
   }
 
+  if (typeof discoveryId !== "string" || !discoveryId.trim() || isPublicDiscoveryContext(discoveryId)) {
+    throw new CliError("AUTH_PUBLIC_CONTEXT", "An authenticated discovery is required before init Call");
+  }
+  if (inspected?.search_id != null && inspected.search_id !== discoveryId) {
+    throw new CliError("CONTEXT_INSPECT_FAILED", "Inspection belongs to another discovery context");
+  }
+  const discoveryTool = normalizeToolList(discovery).find((item) => item?.tool_id === selected.tool_id);
+  const currentTool = currentInspection.find((item) => item?.tool_id === selected.tool_id);
+  if (!currentTool)
+    throw new CliError("CONTEXT_INSPECT_FAILED", "Current inspection did not confirm the selected tool");
+  const evidence = [discoveryTool, currentTool].filter(Boolean);
+  for (const tool of evidence) {
+    const r = tool.execution_restrictions;
+    if (
+      hasInvalidExecutionEvidence(tool, selected.tool_id) ||
+      catalogExecutionProhibited(tool) ||
+      (tool.permission_required === true && tool.permission_granted !== true) ||
+      tool.region_allowed === false ||
+      tool.region_prohibited === true ||
+      (tool.dangerous_side_effects === true && !flags.allowSideEffects) ||
+      (tool.idempotent === false && !flags.allowNonIdempotent) ||
+      (r != null && (typeof r !== "object" || Array.isArray(r))) ||
+      r?.authentication === "required" ||
+      r?.eligibility === "required" ||
+      r?.license === "required" ||
+      r?.callable === false ||
+      r?.blocked_actions?.includes?.("execute") ||
+      (r?.allowed_actions != null && (!Array.isArray(r.allowed_actions) || !r.allowed_actions.includes("execute"))) ||
+      (r?.blocked_actions != null && !Array.isArray(r.blocked_actions)) ||
+      (r?.next_action != null && r.next_action !== "execute")
+    ) {
+      throw new CliError("CONTEXT_EXECUTION_BLOCKED", "Current discovery or inspection does not permit init Call");
+    }
+  }
+  const pricing = evidence.map(classifyPricing);
+  if (pricing.some((item) => item.requiresQuote) || !pricing.some((item) => item.status === "free")) {
+    throw new CliError(
+      "CONTEXT_QUOTE_REQUIRED",
+      "Init cannot verify charge authorization. Review current pricing and use an explicitly authorized direct Call",
+    );
+  }
+
   const callResult = await callTool({
     apiKey,
     credentialProvider,
@@ -192,6 +244,7 @@ export async function runInit(queryArg, flags) {
     discoveryId,
     parameters,
     maxResponseSize,
+    requireZeroQuote: true,
     timeoutMs,
   });
 

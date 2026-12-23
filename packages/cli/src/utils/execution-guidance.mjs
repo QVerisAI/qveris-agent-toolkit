@@ -82,8 +82,40 @@ export function catalogExecutionGuidance(tool) {
   return null;
 }
 
-export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
-  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote });
+export function hasInvalidExecutionEvidence(evidence, requestedToolId) {
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) return true;
+  const r = evidence.execution_restrictions;
+  return (
+    (evidence.tool_id != null &&
+      (typeof evidence.tool_id !== "string" ||
+        !evidence.tool_id.trim() ||
+        (requestedToolId !== undefined && evidence.tool_id !== requestedToolId))) ||
+    (r != null && (typeof r !== "object" || Array.isArray(r))) ||
+    (r?.allowed_actions != null &&
+      (!Array.isArray(r.allowed_actions) || r.allowed_actions.some((action) => typeof action !== "string"))) ||
+    (r?.blocked_actions != null &&
+      (!Array.isArray(r.blocked_actions) || r.blocked_actions.some((action) => typeof action !== "string"))) ||
+    (evidence.schema?.violations != null && !Array.isArray(evidence.schema.violations)) ||
+    (evidence.execution_constraints_supported != null &&
+      (!Array.isArray(evidence.execution_constraints_supported) ||
+        evidence.execution_constraints_supported.some((value) => typeof value !== "string")))
+  );
+}
+
+export function hasInvalidProbeEvidence(probe, requestedToolId) {
+  const restrictions = probe?.execution_restrictions;
+  return (
+    hasInvalidExecutionEvidence(probe, requestedToolId) ||
+    (restrictions !== undefined &&
+      (restrictions === null ||
+        typeof restrictions !== "object" ||
+        Array.isArray(restrictions) ||
+        typeof restrictions.callable !== "boolean"))
+  );
+}
+
+export function probeExecutionGuidance(probe, { requireQuote = false, requestedToolId } = {}) {
+  const advice = probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote, requestedToolId });
   const schema = probe?.schema;
   const names = schema?.unverified_parameters;
   if (
@@ -101,7 +133,7 @@ export function probeExecutionGuidance(probe, { requireQuote = false } = {}) {
   return advice;
 }
 
-function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false } = {}) {
+function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = false, requestedToolId } = {}) {
   const r = probe?.execution_restrictions;
   const reason = probe?.reason;
   const auth = AUTH_ACTIONS.get(reason);
@@ -122,6 +154,12 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
       "retry_probe_once_or_select_provider",
       reason,
       "The tool is temporarily unavailable. Retry the read-only Probe at most once or choose another capability.",
+    );
+  if (hasInvalidProbeEvidence(probe, requestedToolId))
+    return guidance(
+      "stop_and_review_preflight",
+      "conflicting_or_malformed_probe",
+      "Current preflight identity or restriction evidence is inconsistent. Do not Call until it is resolved.",
     );
   if (
     probe?.schema?.valid === false &&
@@ -154,6 +192,32 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
   if (probe?.schema?.valid === false)
     return guidance("correct_parameters", "invalid_parameters", "Correct the current inputs before a new Probe.");
   const actions = [r?.next_action, probe?.recovery?.next_action].filter((value) => value !== undefined);
+  const next = r?.next_action;
+  const corrective =
+    r?.callable === false &&
+    ["confirm_budget", "recharge", "inspect", "refresh_contract"].includes(next) &&
+    (probe?.recovery?.next_action == null || probe.recovery.next_action === next) &&
+    (!Array.isArray(r.allowed_actions) || r.allowed_actions.includes(next === "refresh_contract" ? "inspect" : next)) &&
+    !r.blocked_actions?.includes?.(next === "refresh_contract" ? "inspect" : next);
+  if (
+    r?.authentication === "required" ||
+    r?.eligibility === "required" ||
+    r?.license === "required" ||
+    actions.includes("authorize") ||
+    (!corrective &&
+      (r?.blocked_actions?.includes?.("execute") ||
+        (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")))) ||
+    (!corrective &&
+      !actions.includes("recharge") &&
+      ((r?.callable === false && r?.next_action !== "confirm_budget") || probe?.executable === false))
+  )
+    return guidance(
+      "stop_and_review_preflight",
+      "execution_restriction_requires_review",
+      "Resolve the current execution or authorization restriction before reviewing the budget or making a Call.",
+    );
+  if (corrective && (next === "inspect" || next === "refresh_contract"))
+    return guidance("inspect", "contract_refresh_required", "Inspect the current contract before making a Call.");
   if (actions.includes("recharge"))
     return guidance(
       "add_credits",
@@ -173,13 +237,18 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
     Number.isFinite(quote.estimate_credits) &&
     quote.estimate_credits >= 0 &&
     typeof quote.exact === "boolean";
-  if ((requireQuote && !usableQuote) || actions.includes("confirm_budget"))
+  if (actions.includes("confirm_budget"))
     return guidance(
       "confirm_budget",
       "quote_or_budget_confirmation_required",
       "A quote is not a spending cap. If a hard limit applies, stop and use a server-enforced credit budget or a supported zero-quote guard; otherwise review current costs and authorization.",
     );
   const conflicting =
+    probe?.executable === false ||
+    (probe?.status !== undefined && probe.status !== 1) ||
+    Boolean(reason) ||
+    (probe?.schema?.violations != null &&
+      (!Array.isArray(probe.schema.violations) || probe.schema.violations.length > 0)) ||
     r?.callable === false ||
     r?.blocked_actions?.includes?.("execute") ||
     r?.authentication === "required" ||
@@ -187,6 +256,19 @@ function probeExecutionGuidanceWithoutResolutionNote(probe, { requireQuote = fal
     r?.license === "required" ||
     (Array.isArray(r?.allowed_actions) && !r.allowed_actions.includes("execute")) ||
     actions.some((action) => action !== "execute");
+  if ((requireQuote && !usableQuote) || (quote != null && (!usableQuote || quote.exact === false))) {
+    if (conflicting)
+      return guidance(
+        "stop_and_review_preflight",
+        "execution_guidance_unresolved",
+        "Current preflight did not confirm execution. Review the latest evidence or select another capability; do not loop through Inspect, Probe or login.",
+      );
+    return guidance(
+      "confirm_budget",
+      "quote_or_budget_confirmation_required",
+      "A quote is not a spending cap. If a hard limit applies, stop and use a server-enforced credit budget or a supported zero-quote guard; otherwise review current costs and authorization.",
+    );
+  }
   if (
     probe?.schema == null &&
     probe?.executable === true &&

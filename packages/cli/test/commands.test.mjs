@@ -103,9 +103,9 @@ function withMockFetch(handler, fn) {
     });
 }
 
-function response(payload) {
+function response(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
-    status: 200,
+    status,
     headers: { "Content-Type": "application/json" },
   });
 }
@@ -212,6 +212,187 @@ test("call dry-run validates resolved tool, params, and max size without network
       },
     );
   });
+});
+
+test("guarded command preserves confirmed quote review without retrying", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            tool_id: "fixture.tool",
+            exists: true,
+            status: 1,
+            executable: true,
+            schema: { valid: true },
+            quote: { currency: "credits", estimate_credits: 0, exact: true },
+            execution_constraints_supported: ["require_zero_quote_v1"],
+            execution_restrictions: { callable: true, next_action: "execute" },
+          });
+        assert.equal(request.url.pathname.endsWith("/tools/execute"), true);
+        assert.equal(request.body.require_zero_quote, true);
+        return response(
+          {
+            success: false,
+            error_code: "zero_quote_required",
+            reason_code: "admission.zero_quote_required",
+            dispatch: false,
+            outcome_certainty: "not_executed",
+            retryable: false,
+            next_action: "review_quote",
+            execution_id: "exec_fixture",
+            result: { data: {} },
+            execution_time: 0.1,
+            remaining_credits: null,
+            error_message: "private upstream text",
+          },
+          409,
+        );
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            discoveryId: "search-1",
+            params: "{}",
+            requireZeroQuote: true,
+            json: true,
+          }),
+          (error) => {
+            assert.equal(error.action, "review_quote");
+            assert.equal(error.dispatch, false);
+            assert.equal(error.retryable, false);
+            assert.equal(error.idempotencyKey, undefined);
+            assert.ok(!JSON.stringify(error).includes("private upstream text"));
+            return true;
+          },
+        );
+        assert.equal(requests.filter((request) => request.url.pathname.endsWith("/tools/execute")).length, 1);
+      },
+    ),
+  );
+});
+
+test("Probe and guarded Call reject malformed or mismatched evidence", async () => {
+  const good = {
+    tool_id: "fixture.tool",
+    exists: true,
+    status: 1,
+    executable: true,
+    schema: { valid: true },
+    quote: { currency: "credits", estimate_credits: 0, exact: true },
+    execution_constraints_supported: ["require_zero_quote_v1"],
+    execution_restrictions: { callable: true, next_action: "execute" },
+  };
+  for (const patch of [
+    { tool_id: "other.tool" },
+    { execution_constraints_supported: "require_zero_quote_v10" },
+    { execution_restrictions: { callable: true, next_action: "execute", allowed_actions: "inspect" } },
+    { schema: { valid: true, violations: { type: "invalid" } } },
+  ]) {
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          if (request.url.pathname.endsWith("/tools/probe")) return response({ ...good, ...patch });
+          if (request.url.pathname.endsWith("/tools/execute"))
+            return response({ success: true, execution_id: "fixture" });
+          throw new Error(`unexpected path ${request.url.pathname}`);
+        },
+        async (requests) => {
+          const probe = await captureOutput(() =>
+            runProbe("fixture.tool", {
+              apiKey: "<fixture-key>",
+              baseUrl: "https://unit.test/api/v1",
+              params: "{}",
+              checks: "schema,quote",
+              json: true,
+            }),
+          );
+          assert.equal(jsonFromStdout(probe.stdout).execution_guidance.action, "stop_and_review_preflight");
+          await assert.rejects(
+            runCall("fixture.tool", {
+              apiKey: "<fixture-key>",
+              baseUrl: "https://unit.test/api/v1",
+              discoveryId: "search-1",
+              params: "{}",
+              requireZeroQuote: true,
+              json: true,
+            }),
+          );
+          assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/execute")).length, 0);
+          assert.equal(requests.filter((r) => r.url.pathname.endsWith("/tools/probe")).length, 2);
+        },
+      ),
+    );
+  }
+});
+
+test("Probe wire with a schema-valid estimate does not recommend Call", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        assert.equal(request.method, "POST");
+        assert.ok(request.url.pathname.endsWith("/tools/probe"));
+        return response({
+          exists: true,
+          status: 1,
+          executable: true,
+          schema: { valid: true },
+          quote: { currency: "credits", estimate_credits: 1, exact: false },
+          execution_restrictions: { callable: true, next_action: "execute" },
+        });
+      },
+      async (requests) => {
+        const output = await captureOutput(() =>
+          runProbe("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            params: "{}",
+            checks: "schema,quote",
+            json: true,
+          }),
+        );
+        assert.equal(jsonFromStdout(output.stdout).execution_guidance.action, "confirm_budget");
+        assert.equal(requests.length, 1);
+      },
+    ),
+  );
+});
+
+test("explicit zero guard rejects a Probe that omits support advertisement", async () => {
+  await withTempConfig(() =>
+    withMockFetch(
+      (request) => {
+        if (request.url.pathname.endsWith("/tools/probe"))
+          return response({
+            executable: true,
+            schema: { valid: true },
+            quote: { currency: "credits", exact: true, estimate_credits: 0 },
+          });
+        if (request.url.pathname.endsWith("/tools/execute"))
+          return response({ execution_id: "fixture", success: true });
+        throw new Error(`unexpected path ${request.url.pathname}`);
+      },
+      async (requests) => {
+        await assert.rejects(
+          runCall("fixture.tool", {
+            apiKey: "<fixture-key>",
+            baseUrl: "https://unit.test/api/v1",
+            discoveryId: "search-1",
+            params: "{}",
+            requireZeroQuote: true,
+            json: true,
+          }),
+          /exact zero-credit quote/,
+        );
+        assert.deepEqual(
+          requests.map((r) => r.url.pathname.split("/").at(-1)),
+          ["probe"],
+        );
+      },
+    ),
+  );
 });
 
 test("zero-quote CLI Call probes exact zero and fails closed before execute otherwise", async () => {
@@ -812,6 +993,30 @@ test("ordinary Call refuses an unsupported hard budget without sending a request
       },
     ),
   );
+});
+
+test("a caller-authorized fixed-price direct Call remains a single request", async () => {
+  const previousExitCode = process.exitCode;
+  try {
+    process.exitCode = undefined;
+    await withTempConfig(() =>
+      withMockFetch(
+        (request) => {
+          assert.ok(request.url.pathname.endsWith("/tools/execute"));
+          return response({ execution_id: "fixture-fixed-price", success: true, cost: 1 });
+        },
+        async (requests) => {
+          const output = await captureOutput(() =>
+            runCall("tool-fixture", { apiKey: "<fixture-key>", discoveryId: "search-1", params: "{}", json: true }),
+          );
+          assert.equal(jsonFromStdout(output.stdout).success, true);
+          assert.equal(requests.length, 1);
+        },
+      ),
+    );
+  } finally {
+    process.exitCode = previousExitCode;
+  }
 });
 
 test("explicit ordinary Call sends once without an extra Probe", async () => {
