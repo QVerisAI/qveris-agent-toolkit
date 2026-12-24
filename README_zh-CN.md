@@ -39,6 +39,8 @@
   </p>
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-qverisai-qveris-agent-toolkit-6b860772/badge.svg)](https://www.tensorblock.co/mcp/servers/github-qverisai-qveris-agent-toolkit-6b860772)
+
 ---
 
 - 覆盖金融、搜索、天气、地图、文档等多类专业数据与工具
