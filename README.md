@@ -40,6 +40,8 @@
   </p>
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-qverisai-qveris-agent-toolkit-6b860772/badge.svg)](https://www.tensorblock.co/mcp/servers/github-qverisai-qveris-agent-toolkit-6b860772)
+
 ---
 
 - Professional data and tools across finance, search, weather, maps, documents, and more
