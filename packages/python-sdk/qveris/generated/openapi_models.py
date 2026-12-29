@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional, Union
+from uuid import UUID
 
 from pydantic import (
     AnyUrl,
@@ -16,6 +17,7 @@ from pydantic import (
     PositiveFloat,
     PositiveInt,
     RootModel,
+    SecretStr,
     confloat,
     conint,
     constr,
@@ -69,6 +71,42 @@ class AgentClaimVerifyResponse(BaseModel):
     user_id: str = Field(..., title='User Id')
 
 
+class State(Enum):
+    prepared = 'prepared'
+    active = 'active'
+
+
+class AgentTrialActivationView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    state: State = Field(..., title='State')
+    expiresAt: str = Field(..., title='Expiresat')
+    balanceCredits: str = Field(..., title='Balancecredits')
+    trialCredits: str = Field(..., title='Trialcredits')
+    policyId: Literal['browser_trial_v1'] = Field('browser_trial_v1', title='Policyid')
+    canExecute: Literal[False] = Field(
+        False,
+        description='Legacy session field for direct browser execution. Use the execution-state endpoint for current trial execution eligibility.',
+        title='Canexecute',
+    )
+    agent_id: Optional[UUID] = Field(None, title='Agent Id')
+    api_key: Optional[str] = Field(
+        None,
+        description='Shown only on first activation. Keep it private; the saved possession token recovers the trial if this response is lost.',
+        title='Api Key',
+    )
+
+
+class AgentTrialIssueRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    agentName: Optional[constr(min_length=1, max_length=80)] = Field(
+        'Agent trial', title='Agentname'
+    )
+
+
 class AnonymousTrialMetadata(BaseModel):
     """
     Machine-readable discovery metadata for the anonymous agent trial.
@@ -104,6 +142,32 @@ class AnonymousTrialMetadata(BaseModel):
     instructions: Optional[str] = Field(
         'If no human-verified API key is available, POST to register_path to obtain a one-time api_key and claim_code. Save both. Claim the trial later with claim_path and claim_verify_path.',
         title='Instructions',
+    )
+
+
+class BrowserTrialErrorData(BaseModel):
+    code: str = Field(..., title='Code')
+    message: str = Field(..., title='Message')
+    retryAfterSeconds: Optional[int] = Field(None, title='Retryafterseconds')
+
+
+class BrowserTrialFailure(BaseModel):
+    error: BrowserTrialErrorData
+
+
+class BrowserTrialSessionView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    state: State = Field(..., title='State')
+    expiresAt: str = Field(..., title='Expiresat')
+    balanceCredits: str = Field(..., title='Balancecredits')
+    trialCredits: str = Field(..., title='Trialcredits')
+    policyId: Literal['browser_trial_v1'] = Field('browser_trial_v1', title='Policyid')
+    canExecute: Literal[False] = Field(
+        False,
+        description='Legacy session field for direct browser execution. Use the execution-state endpoint for current trial execution eligibility.',
+        title='Canexecute',
     )
 
 
@@ -331,7 +395,7 @@ class PublicApiMetadata(BaseModel):
     contract_version: str = Field(
         ...,
         description='Version of the published QVeris REST API contract.',
-        examples=['2026-10-26.1'],
+        examples=['2026-12-17.1'],
         title='Contract Version',
     )
     registration: Optional[AnonymousTrialMetadata] = None
@@ -387,6 +451,7 @@ class ToolExecutionReconciliationData(BaseModel):
 
     status: Status = Field(..., title='Status')
     execution_id: str = Field(..., title='Execution Id')
+    tool_id: Optional[str] = Field(None, title='Tool Id')
     execution_state: str = Field(..., title='Execution State')
     provider_request_dispatched: bool = Field(..., title='Provider Request Dispatched')
     provider_execution_id: Optional[str] = Field(None, title='Provider Execution Id')
@@ -400,6 +465,120 @@ class ToolExecutionReconciliationData(BaseModel):
     response_http_status: Optional[int] = Field(None, title='Response Http Status')
     result_unavailable_reason: Optional[str] = Field(
         None, title='Result Unavailable Reason'
+    )
+
+
+class TrialClaimEmailRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    email: EmailStr = Field(..., title='Email')
+
+
+class TrialClaimEmailView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    state: Literal['verification_sent'] = Field('verification_sent', title='State')
+    email: EmailStr = Field(..., title='Email')
+
+
+class TrialClaimExistingRequest(BaseModel):
+    pass
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+
+
+class Mode(Enum):
+    new_account = 'new_account'
+    existing_account = 'existing_account'
+
+
+class TrialClaimReceiptView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    claimId: UUID = Field(..., title='Claimid')
+    trialId: UUID = Field(..., title='Trialid')
+    state: Literal['claimed'] = Field('claimed', title='State')
+    mode: Mode = Field(..., title='Mode')
+    transferredCredits: str = Field(..., title='Transferredcredits')
+    trialDebtCredits: str = Field(..., title='Trialdebtcredits')
+    debtRepaidCredits: str = Field(..., title='Debtrepaidcredits')
+    debtRemainingCredits: str = Field(..., title='Debtremainingcredits')
+    loginRequired: Literal[True] = Field(True, title='Loginrequired')
+    trialKeyRevoked: Literal[True] = Field(True, title='Trialkeyrevoked')
+
+
+class TrialClaimUnclaimedView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    state: Literal['unclaimed'] = Field('unclaimed', title='State')
+    trialId: Optional[UUID] = Field(None, title='Trialid')
+
+
+class TrialClaimVerifyRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    email: EmailStr = Field(..., title='Email')
+    code: constr(pattern=r'^\d{6}$') = Field(..., title='Code')
+    password: SecretStr = Field(..., title='Password')
+
+
+class TrialExecuteRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    toolId: constr(min_length=1, max_length=255) = Field(..., title='Toolid')
+    parameters: Dict[str, Any] = Field(..., title='Parameters')
+    providerId: Optional[constr(min_length=1, max_length=255)] = Field(
+        None, title='Providerid'
+    )
+    operationId: UUID = Field(..., title='Operationid')
+    quoteConfirmation: constr(min_length=1, max_length=4096) = Field(
+        ..., title='Quoteconfirmation'
+    )
+
+
+class Owner(Enum):
+    website = 'website'
+    unsupported = 'unsupported'
+
+
+class TrialPendingExecution(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    operationId: Optional[str] = Field(..., title='Operationid')
+    executionId: Optional[str] = Field(..., title='Executionid')
+    state: str = Field(..., title='State')
+    lookupOnly: Literal[True] = Field(True, title='Lookuponly')
+
+
+class TrialQuoteView(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    toolId: str = Field(..., title='Toolid')
+    quoteCredits: Optional[str] = Field(..., title='Quotecredits')
+    exact: bool = Field(..., title='Exact')
+    supported: bool = Field(..., title='Supported')
+    reasonCode: Optional[str] = Field(..., title='Reasoncode')
+    quoteConfirmation: Optional[str] = Field(..., title='Quoteconfirmation')
+    confirmationExpiresAt: Optional[str] = Field(..., title='Confirmationexpiresat')
+
+
+class TrialToolRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    toolId: constr(min_length=1, max_length=255) = Field(..., title='Toolid')
+    parameters: Dict[str, Any] = Field(..., title='Parameters')
+    providerId: Optional[constr(min_length=1, max_length=255)] = Field(
+        None, title='Providerid'
     )
 
 
@@ -760,6 +939,10 @@ class PublicProbeSchemaResult(BaseModel):
         extra='forbid',
     )
     valid: bool
+    unverified_parameters: Optional[List[str]] = Field(
+        None,
+        description='Parameters whose structure passed but whose objects remain unverified; this is not authorization or a price verdict.',
+    )
     violations: Optional[List[PublicProbeSchemaViolation]] = None
     note: Optional[str] = None
 
@@ -797,6 +980,8 @@ class NextAction(Enum):
     probe = 'probe'
     authorize = 'authorize'
     confirm_budget = 'confirm_budget'
+    recharge = 'recharge'
+    change_execution_context = 'change_execution_context'
     switch_provider = 'switch_provider'
     retry = 'retry'
 
@@ -973,7 +1158,7 @@ class Status2(Enum):
 
 class PublicCatalogVerification(BaseModel):
     """
-    Fail-closed catalog verification result. Only records with every required check passed, a valid test digest, and an unexpired 24-hour evidence window are verified.
+    Use execution_restrictions.next_action for the next step. Verification is not required for Call. Evidence lasts at most 30 days; earlier issuer expiry applies. Verified requires complete current checks, a valid test digest, sufficient samples and a positive success rate.
     """
 
     model_config = ConfigDict(
@@ -1054,7 +1239,7 @@ class PriceCertainty(Enum):
 
 class PublicExecutionRestrictions(BaseModel):
     """
-    Additive readiness axes and action guidance. Discovery remains available for unknown or incomplete evidence. Explicit restrictions fail closed through blocked_actions. Missing provider restriction metadata is not an execution denial: a candidate with usable input and a fixed per-call catalog price may be called directly. The catalog price is an estimate, not a reserved quote; variable pricing still requires budget confirmation. Probe is optional unless preflight validation or a current quote is needed. Call remains subject to live authorization, availability, and billing checks.
+    Additive readiness axes and action guidance. Discovery remains available for unknown or incomplete evidence. Explicit restrictions fail closed through blocked_actions. Missing provider restriction metadata is not an execution denial: a candidate with usable input and a fixed per-call catalog price may be called directly. The catalog price is an estimate, not a reserved quote; schema + quote Probe can check spendable credits for variable pricing. Probe is optional unless preflight validation or a current quote is needed. Call remains subject to live authorization, availability, and billing checks.
     """
 
     model_config = ConfigDict(
@@ -1338,7 +1523,7 @@ class SettlementOwner(Enum):
     website_usage = 'website_usage'
 
 
-class PublicZeroQuoteSettlementReview(BaseModel):
+class PublicZeroQuoteSettlementReviewPositive(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
@@ -1346,44 +1531,47 @@ class PublicZeroQuoteSettlementReview(BaseModel):
     settlement_status: Literal['review_required']
     reason_code: Literal['settlement.zero_quote_actual_positive']
     quoted_amount_credits: str
-    reported_actual_amount_credits: str
+    user_charge_amount_credits: str
+    settlement_owner: SettlementOwner
+    retryable: Literal[False]
+    next_action: Literal['manual_settlement_review']
+    reported_actual_amount_credits: constr(
+        pattern=r'^(?:0*[1-9][0-9]*(?:\.[0-9]+)?|0*\.0*[1-9][0-9]*)$', max_length=64
+    )
+
+
+class PublicZeroQuoteSettlementReviewUnknown(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    execution_status: Literal['executed']
+    settlement_status: Literal['review_required']
+    reason_code: Literal['settlement.zero_quote_actual_unknown']
+    quoted_amount_credits: str
     user_charge_amount_credits: str
     settlement_owner: SettlementOwner
     retryable: Literal[False]
     next_action: Literal['manual_settlement_review']
 
 
-class PublicExecuteToolResponse(BaseModel):
+class PublicReadDiscoverRequest(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    execution_id: str
-    result: Optional[Union[PublicExecuteResult, List, str, float, bool]] = Field(
-        ...,
-        description='Capability result. Projected responses use the documented object shape; default/full responses may contain any JSON value.',
+    query: constr(min_length=1, max_length=500) = Field(..., title='Query')
+    limit: Optional[conint(ge=1, le=20)] = Field(10, title='Limit')
+    view: Optional[constr(pattern=r'^(full|routing)$')] = Field('full', title='View')
+
+
+class PublicReadInspectRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
     )
-    success: bool = Field(
-        ...,
-        description='Reports whether provider execution succeeded. When settlement_review is present, clients must keep the request in manual review instead of marking the task complete or retrying it.',
+    tool_ids: List[str] = Field(..., max_length=10, min_length=1, title='Tool Ids')
+    search_id: Optional[constr(pattern=r'^pub_[0-9a-f-]{36}$')] = Field(
+        None, title='Search Id'
     )
-    error_code: Optional[str] = Field(
-        None,
-        description='Stable machine-readable failure code, including `response_too_large` when explicit full exceeds the platform hard safety limit.',
-    )
-    error_message: Optional[str] = None
-    execution_time: Optional[float] = None
-    elapsed_time_ms: Optional[float] = None
-    billing: Optional[PublicCompactBillingStatement] = None
-    settlement_review: Optional[PublicZeroQuoteSettlementReview] = Field(
-        None,
-        description='Present when a zero-quote admitted execution reports a positive actual amount and requires manual settlement review.',
-    )
-    cost: Optional[float] = None
-    remaining_credits: Optional[float] = None
-    details: Optional[List[ValidationError]] = Field(
-        None,
-        description='Field-level validation failures. Present when a request parameter or projection such as `respond_with` is invalid.',
-    )
+    view: Optional[constr(pattern=r'^(full|routing)$')] = Field('full', title='View')
 
 
 class APIResponseAgentAnonymousRegisterResponse(BaseModel):
@@ -1399,6 +1587,30 @@ class APIResponseAgentClaimVerifyResponse(BaseModel):
     message: str = Field(..., title='Message')
     status_code: Optional[int] = Field(0, title='Status Code')
     data: Optional[AgentClaimVerifyResponse] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseAgentTrialActivationView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[AgentTrialActivationView] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseBrowserTrialFailure(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[BrowserTrialFailure] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseBrowserTrialSessionView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[BrowserTrialSessionView] = None
     message_key: Optional[str] = Field(None, title='Message Key')
 
 
@@ -1442,11 +1654,45 @@ class APIResponseToolExecutionReconciliationData(BaseModel):
     message_key: Optional[str] = Field(None, title='Message Key')
 
 
+class APIResponseTrialClaimEmailView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[TrialClaimEmailView] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseTrialClaimReceiptView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[TrialClaimReceiptView] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseTrialQuoteView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[TrialQuoteView] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
 class APIResponseUnionAgentClaimStartResponseAgentClaimRiskBlockResponse(BaseModel):
     status: str = Field(..., title='Status')
     message: str = Field(..., title='Message')
     status_code: Optional[int] = Field(0, title='Status Code')
     data: Optional[Union[AgentClaimStartResponse, AgentClaimRiskBlockResponse]] = Field(
+        None, title='Data'
+    )
+    message_key: Optional[str] = Field(None, title='Message Key')
+
+
+class APIResponseUnionTrialClaimReceiptViewTrialClaimUnclaimedView(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[Union[TrialClaimReceiptView, TrialClaimUnclaimedView]] = Field(
         None, title='Data'
     )
     message_key: Optional[str] = Field(None, title='Message Key')
@@ -1484,6 +1730,18 @@ class CreditsLedgerSummary(BaseModel):
 
 class HTTPValidationError(BaseModel):
     detail: Optional[List[ValidationError]] = Field(None, title='Detail')
+
+
+class TrialExecutionState(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    canExecute: bool = Field(..., title='Canexecute')
+    owner: Owner = Field(..., title='Owner')
+    issuedCredits: str = Field(..., title='Issuedcredits')
+    usedCredits: str = Field(..., title='Usedcredits')
+    toleranceCredits: str = Field(..., title='Tolerancecredits')
+    pendingExecution: Optional[TrialPendingExecution] = None
 
 
 class UsageEventItem(BaseModel):
@@ -1639,6 +1897,65 @@ class PublicToolProbeResponse(BaseModel):
         List[ExecutionConstraintsSupportedEnum]
     ] = None
     contract_features: Optional[List[str]] = None
+
+
+class PublicZeroQuoteSettlementReview(
+    RootModel[
+        Union[
+            PublicZeroQuoteSettlementReviewPositive,
+            PublicZeroQuoteSettlementReviewUnknown,
+        ]
+    ]
+):
+    root: Union[
+        PublicZeroQuoteSettlementReviewPositive, PublicZeroQuoteSettlementReviewUnknown
+    ] = Field(..., title='PublicZeroQuoteSettlementReview')
+
+
+class PublicExecuteToolResponse(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    execution_id: str
+    result: Optional[Union[PublicExecuteResult, List, str, float, bool]] = Field(
+        ...,
+        description='Capability result. Projected responses use the documented object shape; default/full responses may contain any JSON value.',
+    )
+    success: bool = Field(
+        ...,
+        description='Reports whether provider execution succeeded. When settlement_review is present, clients must keep the request in manual review instead of marking the task complete or retrying it.',
+    )
+    error_code: Optional[str] = Field(
+        None,
+        description='Stable machine-readable failure code, including `response_too_large` when explicit full exceeds the platform hard safety limit.',
+    )
+    error_message: Optional[str] = None
+    reason_code: Optional[str] = None
+    dispatch: Optional[bool] = None
+    outcome_certainty: Optional[str] = None
+    retryable: Optional[bool] = None
+    next_action: Optional[str] = None
+    execution_time: Optional[float] = None
+    elapsed_time_ms: Optional[float] = None
+    billing: Optional[PublicCompactBillingStatement] = None
+    settlement_review: Optional[PublicZeroQuoteSettlementReview] = Field(
+        None,
+        description='Present when a zero-quote admitted execution reports a positive amount or lacks reliable amount evidence and requires manual review.',
+    )
+    cost: Optional[float] = None
+    remaining_credits: Optional[float] = None
+    details: Optional[List[ValidationError]] = Field(
+        None,
+        description='Field-level validation failures. Present when a request parameter or projection such as `respond_with` is invalid.',
+    )
+
+
+class APIResponseTrialExecutionState(BaseModel):
+    status: str = Field(..., title='Status')
+    message: str = Field(..., title='Message')
+    status_code: Optional[int] = Field(0, title='Status Code')
+    data: Optional[TrialExecutionState] = None
+    message_key: Optional[str] = Field(None, title='Message Key')
 
 
 class APIResponseUsageEventItem(BaseModel):
